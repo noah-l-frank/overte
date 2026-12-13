@@ -174,7 +174,12 @@ void main(void) {
 
 INPUT(RENDER_UTILS_ATTR_POSITION_WS, vec4, _positionWS);
 INPUT(RENDER_UTILS_ATTR_TEXCOORD01, vec4, _texCoord01[NUM_LAYERS]);
-#define _texCoords mat2[NUM_LAYERS](                \
+#if defined(GPU_GLES) && NUM_LAYERS == 1
+// Some Adreno compilers fail on indexing a temporary matrix array.
+// Single-layer materials only use layer zero.
+#define MODEL_TEX_COORDS(layer) mat2(_texCoord01[0].xy, _texCoord01[0].zw)
+#else
+#define MODEL_TEX_COORDS(layer) (mat2[NUM_LAYERS]( \
     mat2(_texCoord01[0].xy, _texCoord01[0].zw)      \
 <@if HIFI_USE_LAYERS2 or HIFI_USE_LAYERS3@>
     , mat2(_texCoord01[1].xy, _texCoord01[1].zw)    \
@@ -182,7 +187,8 @@ INPUT(RENDER_UTILS_ATTR_TEXCOORD01, vec4, _texCoord01[NUM_LAYERS]);
 <@if HIFI_USE_LAYERS3@>
     , mat2(_texCoord01[2].xy, _texCoord01[2].zw)    \
 <@endif@>
-)
+)[layer])
+#endif
 
 <@if not HIFI_USE_SHADOW@>
     INPUT(RENDER_UTILS_ATTR_POSITION_ES, vec4, _positionES);
@@ -234,14 +240,14 @@ void main(void) {
     float opacity = 0.0;
     <@if not HIFI_USE_TRIPLANAR@>
         <@if HIFI_USE_SPLATMAP@>
-            vec3 layerBlend = fetchSplatMap(0, _texCoords[0]); // splatMap is only stored in the first material
+            vec3 layerBlend = fetchSplatMap(0, MODEL_TEX_COORDS(0)); // splatMap is only stored in the first material
         <@endif@>
 
         for (int layer = NUM_LAYERS - 1; layer >= 0; layer--) {
             <@if not HIFI_USE_MTOON@>
-                <$fetchMaterialTextures(layer, matKeys[layer], _texCoords[layer], albedoTex, opacityCutoffTex)$>
+                <$fetchMaterialTextures(layer, matKeys[layer], MODEL_TEX_COORDS(layer), albedoTex, opacityCutoffTex)$>
             <@else@>
-                <$fetchMToonMaterialTextures(layer, matKeys[layer], _texCoords[layer], albedoTex, opacityCutoffTex)$>
+                <$fetchMToonMaterialTextures(layer, matKeys[layer], MODEL_TEX_COORDS(layer), albedoTex, opacityCutoffTex)$>
             <@endif@>
     <@else@>
         vec3 triplanarScale = triplanarParams.scale.xyz;
@@ -363,15 +369,15 @@ void main(void) {
 
     <@if not HIFI_USE_TRIPLANAR@>
         <@if HIFI_USE_SPLATMAP@>
-            vec3 layerBlend = fetchSplatMap(0, _texCoords[0]); // splatMap is only stored in the first material
+            vec3 layerBlend = fetchSplatMap(0, MODEL_TEX_COORDS(0)); // splatMap is only stored in the first material
         <@endif@>
 
         for (int layer = NUM_LAYERS - 1; layer >= 0; layer--) {
             vec3 uvScrollSpeed = getMaterialUVScrollSpeed(mats[layer]);
             <@if HIFI_USE_NORMALMAP@>
-                <$fetchMToonMaterialTextures(layer, matKeys[layer], _texCoords[layer], albedoTex, opacityCutoffTex, normalTex, shadeTex, emissiveTex, shadingShiftTex, rimTexLayer, uvScrollSpeed, time)$>
+                <$fetchMToonMaterialTextures(layer, matKeys[layer], MODEL_TEX_COORDS(layer), albedoTex, opacityCutoffTex, normalTex, shadeTex, emissiveTex, shadingShiftTex, rimTexLayer, uvScrollSpeed, time)$>
             <@else@>
-                <$fetchMToonMaterialTextures(layer, matKeys[layer], _texCoords[layer], albedoTex, opacityCutoffTex, _SCRIBE_NULL, shadeTex, emissiveTex, shadingShiftTex, rimTexLayer, uvScrollSpeed, time)$>
+                <$fetchMToonMaterialTextures(layer, matKeys[layer], MODEL_TEX_COORDS(layer), albedoTex, opacityCutoffTex, _SCRIBE_NULL, shadeTex, emissiveTex, shadingShiftTex, rimTexLayer, uvScrollSpeed, time)$>
             <@endif@>
     <@else@>
         vec3 triplanarScale = triplanarParams.scale.xyz;
@@ -562,25 +568,25 @@ void main(void) {
     <@endif@>
     <@if not HIFI_USE_TRIPLANAR@>
         <@if HIFI_USE_SPLATMAP@>
-            vec3 layerBlend = fetchSplatMap(0, _texCoords[0]); // splatMap is only stored in the first material
+            vec3 layerBlend = fetchSplatMap(0, MODEL_TEX_COORDS(0)); // splatMap is only stored in the first material
         <@endif@>
 
         for (int layer = NUM_LAYERS - 1; layer >= 0; layer--) {
             <@if not HIFI_USE_LIGHTMAP@>
                 <@if HIFI_USE_NORMALMAP and HIFI_USE_TRANSLUCENT@>
-                    <$fetchMaterialTextures(layer, matKeys[layer], _texCoords[layer], albedoTex, opacityCutoffTex, roughnessTex, normalTex, metallicTex, emissiveTex, _SCRIBE_NULL, occlusionTex)$>
+                    <$fetchMaterialTextures(layer, matKeys[layer], MODEL_TEX_COORDS(layer), albedoTex, opacityCutoffTex, roughnessTex, normalTex, metallicTex, emissiveTex, _SCRIBE_NULL, occlusionTex)$>
                 <@elif HIFI_USE_NORMALMAP@>
-                    <$fetchMaterialTextures(layer, matKeys[layer], _texCoords[layer], albedoTex, opacityCutoffTex, roughnessTex, normalTex, metallicTex, emissiveTex, scatteringTex, occlusionTex)$>
+                    <$fetchMaterialTextures(layer, matKeys[layer], MODEL_TEX_COORDS(layer), albedoTex, opacityCutoffTex, roughnessTex, normalTex, metallicTex, emissiveTex, scatteringTex, occlusionTex)$>
                 <@elif HIFI_USE_TRANSLUCENT@>
-                    <$fetchMaterialTextures(layer, matKeys[layer], _texCoords[layer], albedoTex, opacityCutoffTex, roughnessTex, _SCRIBE_NULL, metallicTex, emissiveTex, _SCRIBE_NULL, occlusionTex)$>
+                    <$fetchMaterialTextures(layer, matKeys[layer], MODEL_TEX_COORDS(layer), albedoTex, opacityCutoffTex, roughnessTex, _SCRIBE_NULL, metallicTex, emissiveTex, _SCRIBE_NULL, occlusionTex)$>
                 <@else@>
-                    <$fetchMaterialTextures(layer, matKeys[layer], _texCoords[layer], albedoTex, opacityCutoffTex, roughnessTex, _SCRIBE_NULL, metallicTex, emissiveTex, scatteringTex, occlusionTex)$>
+                    <$fetchMaterialTextures(layer, matKeys[layer], MODEL_TEX_COORDS(layer), albedoTex, opacityCutoffTex, roughnessTex, _SCRIBE_NULL, metallicTex, emissiveTex, scatteringTex, occlusionTex)$>
                 <@endif@>
             <@else@>
                 <@if HIFI_USE_NORMALMAP@>
-                    <$fetchMaterialTextures(layer, matKeys[layer], _texCoords[layer], albedoTex, opacityCutoffTex, roughnessTex, normalTex, metallicTex, _SCRIBE_NULL, _SCRIBE_NULL, _SCRIBE_NULL, lightmapTex)$>
+                    <$fetchMaterialTextures(layer, matKeys[layer], MODEL_TEX_COORDS(layer), albedoTex, opacityCutoffTex, roughnessTex, normalTex, metallicTex, _SCRIBE_NULL, _SCRIBE_NULL, _SCRIBE_NULL, lightmapTex)$>
                 <@else@>
-                    <$fetchMaterialTextures(layer, matKeys[layer], _texCoords[layer], albedoTex, opacityCutoffTex, roughnessTex, _SCRIBE_NULL, metallicTex, _SCRIBE_NULL, _SCRIBE_NULL, _SCRIBE_NULL, lightmapTex)$>
+                    <$fetchMaterialTextures(layer, matKeys[layer], MODEL_TEX_COORDS(layer), albedoTex, opacityCutoffTex, roughnessTex, _SCRIBE_NULL, metallicTex, _SCRIBE_NULL, _SCRIBE_NULL, _SCRIBE_NULL, lightmapTex)$>
                 <@endif@>
             <@endif@>
     <@else@>
