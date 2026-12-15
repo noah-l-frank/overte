@@ -1,10 +1,15 @@
 """Compile the actual Phone QtEditText and exercise its Android editor contract."""
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'android/common/tests'))
+from host_jdk import prepare_host_jdk
+
+prepare_host_jdk()
 PRODUCTION = ROOT / 'android/phone/apps/phoneInterface/src/main/java/org/qtproject/qt5/android/QtEditText.java'
 
 STUBS = {

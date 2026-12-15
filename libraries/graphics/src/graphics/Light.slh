@@ -51,7 +51,12 @@ struct LightAmbient {
     mat4 transform;
 };
 
+#ifdef GPU_GLES_310
+// Read the aggregate directly instead of returning it through a GLES function.
+#define getLightAmbientSphere(l) ((l)._ambientSphere)
+#else
 SphericalHarmonics getLightAmbientSphere(LightAmbient l) { return l._ambientSphere; }
+#endif
 
 vec3 getLightAmbientColor(LightAmbient l) { return l._ambientColor.xyz; }
 float getLightAmbientBlend(LightAmbient l) { return l._ambientColor.w; }
@@ -66,9 +71,13 @@ float getLightAmbientMapNumMips(LightAmbient l) { return l._ambientInfo.y; }
 UNIFORM_BUFFER(GRAPHICS_BUFFER_LIGHT, lightBuffer) {
     Light lightArray[<$N$>];
 };
+#ifdef GPU_GLES_310
+#define getLight(index) (lightArray[(index)])
+#else
 Light getLight(int index) {
     return lightArray[index];
 }
+#endif
 
 <@else@>
 UNIFORM_BUFFER(GRAPHICS_BUFFER_KEY_LIGHT, keyLightBuffer) {
@@ -97,12 +106,21 @@ LightAmbient getLightAmbient(int index) {
 
 <@else@>
 UNIFORM_BUFFER(GRAPHICS_BUFFER_AMBIENT_LIGHT, lightAmbientBuffer) {
+#ifdef GPU_GLES_310
+    LightAmbient _overteAmbientLight;
+#else
     LightAmbient lightAmbient;
+#endif
 };
 
+#ifdef GPU_GLES_310
+// The uniform member must remain distinct from callers' local lightAmbient.
+#define getLightAmbient() (_overteAmbientLight)
+#else
 LightAmbient getLightAmbient() {
     return lightAmbient;
 }
+#endif
 
 <@endif@>
 
