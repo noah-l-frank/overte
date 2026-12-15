@@ -16,6 +16,8 @@ import xml.etree.ElementTree as ET
 
 TEST_DIR = Path(__file__).resolve().parent
 ANDROID_DIR = TEST_DIR.parent
+sys.path.insert(0, str(TEST_DIR.parents[2] / "common/tests"))
+from host_jdk import prepare_host_jdk
 
 
 @dataclass(frozen=True)
@@ -131,6 +133,7 @@ def main() -> int:
             print(f"{item.name:<26} {item.category}")
         return 0
 
+    prepare_host_jdk()
     results: list[dict[str, object]] = []
     started = time.monotonic()
     for item in chosen:
