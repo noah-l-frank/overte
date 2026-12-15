@@ -18,6 +18,12 @@ if [[ ! -x "$android_clang" ]]; then
     # the isolated host contract has no SDK in its private home directory.
     android_clang="$(command -v clang || true)"
 fi
+if [[ ! -x "$android_clang" ]]; then
+    # The isolated runner exposes versioned Clang binaries in PATH even
+    # when the unversioned /etc/alternatives link is unavailable.
+    versioned_clang="$(compgen -c | sed -n '/^clang-[0-9][0-9]*$/p' | sort -Vu | tail -1)"
+    android_clang="$(type -P "$versioned_clang" || true)"
+fi
 [[ -x "$android_clang" ]] || {
     printf 'ERROR: An Android NDK or Clang with AArch64 target support is required.\n' >&2
     exit 1
