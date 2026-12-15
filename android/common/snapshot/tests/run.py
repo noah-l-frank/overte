@@ -7,10 +7,15 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 import tempfile
 
 MODULE = Path(__file__).resolve().parents[1]
 ROOT = MODULE.parents[2]
+sys.path.insert(0, str(ROOT / 'android/common/tests'))
+from host_jdk import prepare_host_jdk
+
+prepare_host_jdk()
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--native', action='store_true')
 parser.add_argument('--qt-root', type=Path)
