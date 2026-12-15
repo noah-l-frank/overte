@@ -5,9 +5,14 @@
 from pathlib import Path
 import argparse
 import subprocess
+import sys
 import tempfile
 import re
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'android/common/tests'))
+from host_jdk import prepare_host_jdk
+
+prepare_host_jdk()
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--android-jar', type=Path)
 parser.add_argument('--qt-jar', type=Path)

@@ -66,10 +66,11 @@ class PhoneBuildParallelismTests(unittest.TestCase):
             sdk = Path(os.environ.get('ANDROID_SDK_ROOT') or os.environ.get('ANDROID_HOME')
                        or Path.home() / 'Android/Sdk')
             compiler = next(sdk.glob('ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin/clang'), None)
-        self.assertIsNotNone(compiler, 'The architecture fixture requires an NDK or Clang compiler')
         with tempfile.TemporaryDirectory() as directory:
             variables = os.environ.copy()
-            variables['PATH'] = str(Path(compiler).parent) + os.pathsep + variables['PATH']
+            # Leave versioned system compilers on PATH for the fixture to discover.
+            if compiler is not None:
+                variables['PATH'] = str(Path(compiler).parent) + os.pathsep + variables['PATH']
             variables['ANDROID_SDK_ROOT'] = str(Path(directory) / 'missing-sdk')
             result = subprocess.run(
                 ['bash', str(ROOT / 'android/phone/tests/phone-prepare-architecture-test.sh')],
