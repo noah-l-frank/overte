@@ -13,6 +13,10 @@ import tempfile
 
 WEB = Path(__file__).resolve().parents[1]
 ROOT = WEB.parents[2]
+sys.path.insert(0, str(ROOT / 'android/common/tests'))
+from host_jdk import prepare_host_jdk
+
+prepare_host_jdk()
 parser = argparse.ArgumentParser()
 parser.add_argument('--native', action='store_true')
 parser.add_argument('--reproduce-old-hide', action='store_true', help='negative actual Qt/JNI active-only hide regression')
