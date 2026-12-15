@@ -93,9 +93,15 @@ UNIFORM_BUFFER(GRAPHICS_BUFFER_MATERIAL, MaterialBinding) {
 Material getMaterial(int layer) {
     return materialBuffers[layer]._mat;
 }
+#ifdef GPU_GLES_310
+// Access the uniform directly to avoid returning a matrix-containing struct
+// through the GLES compiler's function return path.
+#define getTexMapArray(layer) (materialBuffers[(layer)]._texMapArray)
+#else
 TexMapArray getTexMapArray(int layer) {
     return materialBuffers[layer]._texMapArray;
 }
+#endif
 vec2 evalTexCoordSet(int layer, mat2 uvs, int channel) {
     // We support up to 4 texCoord sets (0 - 3, 2 bits per channel), but currently we only use 0 and 1 (see setTexCoordSet in Material.h)
     const uint MAX_TEX_COORD_SET = 3u;
