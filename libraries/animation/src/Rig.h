@@ -22,6 +22,10 @@
 #include <JointData.h>
 #include <QReadWriteLock>
 #include <ScriptValue.h>
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include "AnimationObservationHistory.h"
+#include <QVariantMap>
+#endif
 
 #include "AnimNode.h"
 #include "AnimNodeLoader.h"
@@ -207,6 +211,9 @@ public:
     void initAnimGraph(const QUrl& url);
 
     AnimNode::ConstPointer getAnimNode() const { return _animNode; }
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    QVariantMap e2eAnimationObservation() const;
+#endif
     AnimNode::ConstPointer findAnimNodeByName(const QString& name) const;
     AnimSkeleton::ConstPointer getAnimSkeleton() const { return _animSkeleton; }
     ScriptValue addAnimationStateHandler(const ScriptValue& handler, const ScriptValue& propertiesList);
@@ -489,6 +496,11 @@ protected:
     ControllerParameters _previousControllerParameters;
     Flow _internalFlow;
     Flow _networkFlow;
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    mutable QReadWriteLock _e2eAnimationLock;
+    QVariantMap _e2eAnimationObservation;
+    overte::e2e::AnimationObservationHistory _e2eAnimationHistory;
+#endif
 };
 
 #endif /* defined(__hifi__Rig__) */

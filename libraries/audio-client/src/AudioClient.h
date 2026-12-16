@@ -19,6 +19,11 @@
 #include <QVariantMap>
 #endif
 
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include <QVariantMap>
+#include "RecordedPreviewObservation.h"
+#endif
+
 #include <fstream>
 #include <memory>
 #include <vector>
@@ -262,6 +267,11 @@ public slots:
     virtual void toggleLocalEcho() override { setLocalEcho(!_shouldEchoLocally); }
     void startRecordedVoiceTest() override;
     void cancelRecordedVoiceTest() override;
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    QVariantMap featureRecordedVoiceObservation() const;
+    QVariantMap featureRecordedVoiceEvidence() const;
+    void releaseFeatureRecordedVoiceEvidence();
+#endif
 
     virtual bool getServerEcho() override { return _shouldEchoToServer; }
     virtual void setServerEcho(bool serverEcho) override { _shouldEchoToServer = serverEcho; }
@@ -419,6 +429,15 @@ private:
     QTimer* _recordedVoiceTestTimer { nullptr };
     QElapsedTimer _recordedVoiceTestElapsed;
     QElapsedTimer _recordedVoiceTestDrainElapsed;
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    QVariantMap _e2eRecordedVoiceEvent;
+    quint64 _e2eRecordedVoiceSequence {0}, _e2eRecordedVoiceCycle {0};
+    qint64 _e2eRecordedVoiceStarted {0};
+    int _e2eRecordedVoiceCaptureRate {0}, _e2eRecordedVoiceCaptureChannels {0};
+    bool _e2eRecordedVoiceHistoryComplete {true};
+    QVariantList _e2eRecordedVoiceHistory;
+    overte::e2e::RecordedPreviewObservation _e2eRecordedPreview;
+#endif
     void finishRecordedVoiceTest(const QString& phase, const QString& error = QString());
     void publishRecordedVoiceTestStatus(const QString& phase, const QString& error = QString());
     bool recordedVoiceTestInputAvailable() const;

@@ -10,6 +10,9 @@
 //  See the accompanying file LICENSE or http://www.apache.org/licenses/LICENSE-2.0.html
 //
 #include "Backend.h"
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include <QtGui/QImage>
+#endif
 
 using namespace gpu;
 
@@ -128,3 +131,15 @@ const Backend::TransformCamera& Backend::TransformCamera::recomputeDerived(const
 
     return *this;
 }
+
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+thread_local Backend* Backend::_featureExecutingBackend {nullptr};
+bool Backend::featureReadFramebuffer(const FramebufferPointer&, QImage& image) {
+    image = QImage();
+    return false; // Includes Vulkan until an actual readback is implemented.
+}
+bool Backend::featureTextureExtent(const TexturePointer&, Vec2i& extent) {
+    extent = Vec2i(0);
+    return false;
+}
+#endif
