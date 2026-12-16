@@ -473,6 +473,32 @@ QStringList ScriptEngines::getRunningScripts() {
     return result;
 }
 
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+QVariantMap ScriptEngines::featureScriptObservation() {
+    if (!QCoreApplication::arguments().contains("--testScript")) { return {}; }
+    QMultiHash<QUrl, ScriptManagerPointer> managers;
+    {
+        QReadLocker lock(&_scriptManagersHashLock);
+        if (_scriptManagersHash.size() > 128) { return {}; }
+        managers = _scriptManagersHash;
+    }
+    QVariantList rows;
+    for (auto it = managers.cbegin(); it != managers.cend(); ++it) {
+        const auto manager = it.value();
+        if (!manager) { return {}; }
+        const auto required = manager->featureRequiredModules();
+        const auto code = manager->featureSourceIdentity();
+        if (required.isEmpty() || code.isEmpty()) { return {}; }
+        rows.append(QVariantMap{{"url", it.key().toString()}, {"running", manager->isRunning()},
+            {"stopping", manager->isStopping()}, {"finished", manager->isFinished()}, {"required", required}, {"code", code}});
+    }
+    const auto loads = ScriptManager::featureLoadHistory();
+    if (loads.isEmpty()) { return {}; }
+    return {{"complete", true}, {"engines", rows}, {"sourceIdentityVersion", 1},
+        {"loadSourceVersion", 1}, {"loads", loads}};
+}
+#endif
+
 void ScriptEngines::stopAllScripts(bool restart) {
     QtConcurrent::run([this, restart] {
         QHash<QUrl, ScriptManagerPointer> scriptManagersHashCopy;

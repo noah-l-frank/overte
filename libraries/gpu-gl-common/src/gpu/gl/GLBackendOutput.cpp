@@ -11,8 +11,15 @@
 #include "GLBackend.h"
 #include "GLShared.h"
 #include "GLFramebuffer.h"
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include "GLTexture.h"
+#endif
 
 #include <QtGui/QImage>
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include <QtCore/QCoreApplication>
+#include <QtGui/QOpenGLContext>
+#endif
 
 using namespace gpu;
 using namespace gpu::gl;
@@ -199,3 +206,106 @@ void GLBackend::downloadFramebuffer(const FramebufferPointer& srcFramebuffer, co
 
     (void) CHECK_GL_ERROR();
 }
+
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+bool GLBackend::featureTextureExtent(const TexturePointer& texture, Vec2i& extent) {
+    extent = Vec2i(0);
+    if (Backend::featureExecutingBackend() != this || !QCoreApplication::arguments().contains("--testScript") || !QOpenGLContext::currentContext()
+            || !texture || texture->getType() != Texture::TEX_2D || texture->getNumSamples() > 1) { return false; }
+    const auto object = Backend::getGPUObject<GLTexture>(*texture);
+    if (!object || !object->featureOwnedInCurrentContext(this) || object->_target != GL_TEXTURE_2D
+            || !object->_texture || !glIsTexture(object->_texture)) { return false; }
+    GLint bound {0}, width {0}, height {0};
+    glGetIntegerv(GL_TEXTURE_BINDING_2D,&bound);
+    glBindTexture(GL_TEXTURE_2D,object->_texture);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_WIDTH,&width);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_HEIGHT,&height);
+    glBindTexture(GL_TEXTURE_2D,static_cast<GLuint>(bound));
+    if (glGetError() != GL_NO_ERROR || width != texture->getWidth() || height != texture->getHeight()
+            || width < 1 || height < 1 || width > 4096 || height > 4096
+            || static_cast<quint64>(width)*height > 8388608ULL) { return false; }
+    extent = Vec2i(width,height);
+    return true;
+}
+
+bool GLBackend::featureReadFramebuffer(const FramebufferPointer& framebuffer, QImage& image) {
+    image = QImage();
+    if (Backend::featureExecutingBackend() != this || !QCoreApplication::arguments().contains("--testScript") || !QOpenGLContext::currentContext()
+            || !framebuffer || framebuffer->getWidth() < 1 || framebuffer->getHeight() < 1
+            || framebuffer->getWidth() > 4096 || framebuffer->getHeight() > 4096
+            || static_cast<quint64>(framebuffer->getWidth())*framebuffer->getHeight() > 8388608ULL) { return false; }
+    // The original completed draw must already have created this exact GPU
+    // object. Do not synchronize/create a framebuffer or read the default UI
+    // target as a fallback. GPU backend family is fixed by Context::init.
+    const auto object = Backend::getGPUObject<GLFramebuffer>(*framebuffer);
+    if (!object || !object->featureOwnedInCurrentContext(this) || !object->_fbo || object->_colorBuffers.empty()) { return false; }
+    GLint drawFbo {0}, drawBuffer {0};
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&drawFbo);
+    glGetIntegerv(GL_DRAW_BUFFER0,&drawBuffer);
+    if (static_cast<GLuint>(drawFbo) != object->_fbo || drawBuffer != GL_COLOR_ATTACHMENT0) { return false; }
+    // CPU framebuffer dimensions describe a requested allocation, not its
+    // successful realization. Measure the attached GPU texture before reading;
+    // reading beyond its actual extent can otherwise leave undefined bytes.
+    const auto& texture = framebuffer->getRenderBuffer(0);
+    if (!texture || texture->getType() != Texture::TEX_2D || texture->getNumSamples() > 1) { return false; }
+    const auto textureObject = Backend::getGPUObject<GLTexture>(*texture);
+    if (!textureObject || !textureObject->featureOwnedInCurrentContext(this) || textureObject->_target != GL_TEXTURE_2D) { return false; }
+    GLint attachmentType {0}, attachmentName {0}, attachmentLevel {0}, boundTexture {0};
+    glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,
+        GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE,&attachmentType);
+    glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,
+        GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,&attachmentName);
+    glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,
+        GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL,&attachmentLevel);
+    if (attachmentType != GL_TEXTURE || static_cast<GLuint>(attachmentName) != textureObject->_texture || attachmentLevel < 0
+            || !glIsTexture(static_cast<GLuint>(attachmentName))) { return false; }
+    glGetIntegerv(GL_TEXTURE_BINDING_2D,&boundTexture);
+    glBindTexture(GL_TEXTURE_2D,static_cast<GLuint>(attachmentName));
+    GLint width {0}, height {0};
+    glGetTexLevelParameteriv(GL_TEXTURE_2D,attachmentLevel,GL_TEXTURE_WIDTH,&width);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D,attachmentLevel,GL_TEXTURE_HEIGHT,&height);
+    glBindTexture(GL_TEXTURE_2D,static_cast<GLuint>(boundTexture));
+    GLint viewport[4] {0,0,0,0}; glGetIntegerv(GL_VIEWPORT,viewport);
+    if (glGetError() != GL_NO_ERROR || width != framebuffer->getWidth() || height != framebuffer->getHeight()
+            || viewport[0] != 0 || viewport[1] != 0 || viewport[2] != width || viewport[3] != height) { return false; }
+    QImage pixels(width,height,QImage::Format_RGBA8888);
+    if (pixels.isNull() || pixels.bytesPerLine() != pixels.width()*4) { return false; }
+
+    GLint readFbo {0}, packBuffer {0}, alignment {0}, rowLength {0}, skipRows {0}, skipPixels {0};
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&readFbo);
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&packBuffer);
+    glGetIntegerv(GL_PACK_ALIGNMENT,&alignment);
+    glGetIntegerv(GL_PACK_ROW_LENGTH,&rowLength);
+    glGetIntegerv(GL_PACK_SKIP_ROWS,&skipRows);
+    glGetIntegerv(GL_PACK_SKIP_PIXELS,&skipPixels);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,object->_fbo);
+    GLint sourceReadBuffer {0}; glGetIntegerv(GL_READ_BUFFER,&sourceReadBuffer);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
+    glPixelStorei(GL_PACK_ALIGNMENT,1);
+    glPixelStorei(GL_PACK_ROW_LENGTH,0);
+    glPixelStorei(GL_PACK_SKIP_ROWS,0);
+    glPixelStorei(GL_PACK_SKIP_PIXELS,0);
+    const bool complete = glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    if (complete) {
+        // RGBA byte order is explicit on both desktop GL and GLES. This
+        // synchronous read completes earlier writes to the original target.
+        glReadPixels(0,0,pixels.width(),pixels.height(),GL_RGBA,GL_UNSIGNED_BYTE,pixels.bits());
+    }
+    // Restore source FBO's own read selection, previous read binding and all
+    // pack state, including a caller's PBO. Draw binding/cache is untouched.
+    glReadBuffer(static_cast<GLenum>(sourceReadBuffer));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,static_cast<GLuint>(readFbo));
+    glBindBuffer(GL_PIXEL_PACK_BUFFER,static_cast<GLuint>(packBuffer));
+    glPixelStorei(GL_PACK_ALIGNMENT,alignment);
+    glPixelStorei(GL_PACK_ROW_LENGTH,rowLength);
+    glPixelStorei(GL_PACK_SKIP_ROWS,skipRows);
+    glPixelStorei(GL_PACK_SKIP_PIXELS,skipPixels);
+    // An existing or acquisition/restoration GL error cannot yield evidence.
+    if (!complete || glGetError() != GL_NO_ERROR) { return false; }
+    auto upright = pixels.mirrored(false,true); // Lossless native coordinate origin conversion.
+    if (upright.isNull()) { return false; }
+    image = std::move(upright);
+    return true;
+}
+#endif
