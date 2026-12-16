@@ -122,7 +122,8 @@ class SnapshotProduct(Product):
 class SnapshotTarget(CreateTarget):
     def __init__(self,root,sdk=29):
         self.query_epoch=now();self.rpc_counts=Counter()
-        super().__init__(root,SimpleNamespace(process=SimpleNamespace(pid=31,poll=lambda:None)))
+        super().__init__(root, SimpleNamespace(process=SimpleNamespace(pid=31, poll=lambda: None)),
+                         settings_process=SimpleNamespace(pid=os.getpid(), poll=lambda: None))
         # Reuse only the raw original-source/capture producers, never its
         # pre-completed feature or the reducer's already projected state.
         (root/'original-producers').mkdir(mode=0o700)

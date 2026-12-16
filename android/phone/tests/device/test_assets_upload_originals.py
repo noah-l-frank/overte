@@ -130,7 +130,7 @@ class AssetsUploadOriginalTests(unittest.TestCase):
         build=ROOT/'build/assets-native-contract';build.mkdir(parents=True,exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='upload-',dir=build) as temporary:
             stage=Path(temporary);source=stage/'source.cpp';source.write_text(STUB.replace(' UPLOAD_HOOK',upload_hook).replace(' MAPPING_HOOK',mapping_hook)+upload+method+MAIN+'\n#include "source.moc"\n')
-            subprocess.run(['/usr/lib64/qt6/libexec/moc',str(source),'-o',str(stage/'source.moc')],check=True,timeout=30)
+            subprocess.run([str(Path(subprocess.check_output(['pkg-config', '--variable=libexecdir', 'Qt6Core'], text=True).strip()) / 'moc'),str(source),'-o',str(stage/'source.moc')],check=True,timeout=30)
             subprocess.run(['c++','-std=c++17','-fPIC','-fmax-errors=2','-DOVERTE_E2E_FEATURE_TESTS','-DANDROID_APP_PHONE_INTERFACE',
                 '-I'+str(ROOT),str(source),'-o',str(stage/'upload'),*flags],check=True,timeout=60)
             result=subprocess.run([str(stage/'upload'),'--testScript'],check=True,capture_output=True,text=True,timeout=20,env=os.environ.copy())

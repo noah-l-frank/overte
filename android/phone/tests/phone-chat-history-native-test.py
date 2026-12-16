@@ -13,7 +13,7 @@ if ROOT not in build.parents:parser.error('Build directory must be inside this c
 build.mkdir(parents=True,exist_ok=False)
 flags=shlex.split(subprocess.check_output(['pkg-config','--cflags','--libs','Qt6Core','Qt6Test'],text=True))
 header=ROOT/'libraries/shared/src/SettingManager.h';moc=build/'moc_SettingManager.cpp'
-subprocess.run(['/usr/lib64/qt6/libexec/moc','-DOVERTE_E2E_FEATURE_TESTS',str(header),'-o',str(moc)],check=True,timeout=30)
+subprocess.run([str(Path(subprocess.check_output(['pkg-config', '--variable=libexecdir', 'Qt6Core'], text=True).strip()) / 'moc'),'-DOVERTE_E2E_FEATURE_TESTS',str(header),'-o',str(moc)],check=True,timeout=30)
 binary=build/'chat-history-runtime'
 subprocess.run(['c++','-std=c++17','-fPIC','-DOVERTE_E2E_FEATURE_TESTS','-I'+str(ROOT),'-I'+str(ROOT/'libraries/shared/src'),
     str(ROOT/'android/phone/tests/device/chat-history-runtime.cpp'),str(ROOT/'libraries/shared/src/SettingManager.cpp'),str(moc),'-o',str(binary),*flags],check=True,timeout=120)

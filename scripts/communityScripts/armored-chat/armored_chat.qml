@@ -36,6 +36,15 @@ Rectangle {
             KeyboardScriptingInterface.raised = false
         }
     }
+    Button {
+        objectName: "chatClose"
+        visible: root.tabletMode
+        text: qsTr("BACK")
+        width: 100
+        height: 48
+        onClicked: root.toScript({ type: "chat.close" })
+    }
+
     property string pageVal: "local"
     property string last_message_user: ""
     property date last_message_time: new Date()
@@ -56,6 +65,7 @@ Rectangle {
     // User view
     Item {
         anchors.fill: parent;
+        anchors.topMargin: root.tabletMode ? 48 : 0
         anchors.bottomMargin: root.keyboardItem && root.keyboardItem.raised ? root.keyboardItem.height : 0
 
         // Navigation Bar

@@ -68,7 +68,7 @@ def raw(value):return json.dumps(value)
 
 
 class Target:
-    def __init__(self,root,files):
+    def __init__(self,root,files,*,settings_process=None):
         self.root,self.files=root,files;self.pid=files.process.pid;self.started=time.monotonic();self.clock=epoch();self.sequence={};self.rows=[]
         self.tablet=False;self.page=False;self.widgets=Widgets();self.widgets.texts.update({'create.voxel-diameter':'1','create.voxel-reach':'1'})
         self.error='';self.inputs=[];self.ignore=set();self.fault=None;self.capture=None;self.marker=None;self.marker_active=False
@@ -81,7 +81,10 @@ class Target:
         self.settings.security['standard_permissions']=[dict(permissions_id=name,id_can_connect=True,id_can_rez=True,id_can_rez_tmp=True) for name in STANDARD]
         self.settings.domain=DOMAIN;self.settings.posts=[];self.settings.ignore=False
         self.settings_thread=threading.Thread(target=self.settings.serve_forever,daemon=True);self.settings_thread.start()
-        self.permissions=CreatePermissions(files.process,lambda pid:pid==self.pid,self.settings.server_address[1],DOMAIN,PrivateFeatureState(root/'domain-permissions.json'))
+        # The settings server may live in the host process while the Android
+        # application is simulated. Bind permissions to its actual owner.
+        owner = files.process if settings_process is None else settings_process
+        self.permissions=CreatePermissions(owner,lambda pid:pid==owner.pid,self.settings.server_address[1],DOMAIN,PrivateFeatureState(root/'domain-permissions.json'))
         self.lock=threading.RLock();self.ticket=None;self.fixture=None
 
     def now(self):return self.clock

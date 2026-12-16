@@ -6,14 +6,17 @@ host seams. This checks component source, never Android renderer/device behavior
 """
 # Copyright 2026 Overte contributors.
 # SPDX-License-Identifier: Apache-2.0
+import hashlib
 import os
+import zipfile
 from pathlib import Path
 import shlex
 import subprocess
 import tempfile
 import unittest
 ROOT=Path(__file__).resolve().parents[4]
-PREPARED=Path('/home/user/Documents/github/overte-parallel-20261002-220349/evidence/skinning-review/integration-proof/conan-home/p/gifcr2d5c2c169099c/p/include/GifCreator.h')
+GIF_ARCHIVE = ROOT / 'tests/device/contracts/snapshot/fixtures/GifCreator.zip'
+GIF_SHA256 = '275e4fd71a1d3bdc80279aee59d6abf530d628ea77aec01a2cd155220be2c8be'
 PREFIX=r'''
 #include <cstdio>
 #include <stdexcept>
@@ -68,10 +71,20 @@ int main(int argc,char**argv) {
 class SnapshotCaptureGifNativeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        dependency=Path(os.environ.get('OVERTE_TEST_GIFCREATOR_HEADER',str(PREPARED)))
-        if not dependency.is_file():raise RuntimeError('Prepared real GifCreator header is required; no mock codec fallback')
         parent=ROOT/'build/snapshot-capture-gif-native';parent.mkdir(parents=True,exist_ok=True)
         cls.temporary=tempfile.TemporaryDirectory(prefix='cpp-',dir=parent);cls.addClassCleanup(cls.temporary.cleanup);cls.build=Path(cls.temporary.name)
+        if 'OVERTE_TEST_GIFCREATOR_HEADER' in os.environ:
+            dependency = Path(os.environ['OVERTE_TEST_GIFCREATOR_HEADER'])
+            if not dependency.is_file() or dependency.name != 'GifCreator.h':
+                raise RuntimeError('Expected the prepared GifCreator.h header')
+        else:
+            # Use the same real, pinned codec as the portable Snapshot tests.
+            with zipfile.ZipFile(GIF_ARCHIVE) as archive:
+                header = archive.read('GifCreator.h')
+            if hashlib.sha256(header).hexdigest() != GIF_SHA256:
+                raise RuntimeError('GifCreator fixture changed')
+            dependency = cls.build / 'GifCreator.h'
+            dependency.write_bytes(header)
         raw=(ROOT/'interface/src/ui/SnapshotAnimated.cpp').read_text();function=raw[raw.index('bool SnapshotAnimated::processFrames('):]
         cpp=cls.build/'actual.cpp';cpp.write_text(PREFIX+function+SUFFIX)
         flags=shlex.split(subprocess.check_output(['pkg-config','--cflags','--libs','Qt6Core','Qt6Gui'],text=True));cls.binaries={}

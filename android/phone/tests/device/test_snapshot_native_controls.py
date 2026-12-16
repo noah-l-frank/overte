@@ -63,7 +63,7 @@ public:
 '''
         cpp=cls.stage/'snapshot-controls-runtime.cpp'
         cpp.write_text(original.read_text().replace('// ORIGINAL_TEST_BINDING',seams+'\n#define DependencyManager SnapshotTestDependencies\n'+actual+'\n#undef DependencyManager\n'))
-        subprocess.run(['/usr/lib64/qt6/libexec/moc',str(cpp),'-o',str(cls.stage/'snapshot-controls-runtime.moc')],check=True,timeout=30)
+        subprocess.run([str(Path(subprocess.check_output(['pkg-config', '--variable=libexecdir', 'Qt6Core'], text=True).strip()) / 'moc'),str(cpp),'-o',str(cls.stage/'snapshot-controls-runtime.moc')],check=True,timeout=30)
         flags=shlex.split(subprocess.check_output(['pkg-config','--cflags','--libs','Qt6Quick','Qt6Qml','Qt6Gui','Qt6Core','Qt6Test','Qt6Network'],text=True))
         cls.executable=cls.stage/'check'
         subprocess.run(['c++','-std=c++17','-fPIC','-DOVERTE_E2E_FEATURE_TESTS','-DANDROID_APP_PHONE_INTERFACE',

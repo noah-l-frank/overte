@@ -87,7 +87,7 @@ signals:void snapshotShared(bool,const QString&);
         'SNAPSHOT_CANCEL_ALL':method(original,'void Snapshot::cancelUploads('),
     }.items():source=source.replace('// @ORIGINAL_'+marker+'@',body)
     (build/'contract.cpp').write_text(source)
-    moc='/usr/lib64/qt6/libexec/moc';includes=['-I'+str(build),'-I'+str(ROOT/'libraries/networking/src'),'-I'+str(ROOT/'interface/src/ui')]
+    moc=str(Path(subprocess.check_output(['pkg-config', '--variable=libexecdir', 'Qt6Core'], text=True).strip()) / 'moc');includes=['-I'+str(build),'-I'+str(ROOT/'libraries/networking/src'),'-I'+str(ROOT/'interface/src/ui')]
     defines=['-DOVERTE_E2E_FEATURE_TESTS','-DANDROID_APP_PHONE_INTERFACE']
     for input_path,output in ((fake,build/'account_moc.cpp'),(build/'scripting/WindowScriptingInterface.h',build/'window_moc.cpp'),(ROOT/'interface/src/ui/SnapshotUploader.h',build/'uploader_moc.cpp'),(build/'contract.cpp',build/'contract.moc')):
         subprocess.run([moc,*defines,*includes,str(input_path),'-o',str(output)],check=True,capture_output=True)

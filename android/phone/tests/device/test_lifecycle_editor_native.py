@@ -51,7 +51,7 @@ std::shared_ptr<overte::e2e::PhoneLifecycleEditor> _phoneLifecycleEditor;quint64
 #define DependencyManager LifecycleDependencies
 '''+method+'\n#undef DependencyManager\n'
         cpp=cls.stage/'lifecycle-editor-runtime.cpp';cpp.write_text((ROOT/'android/phone/tests/device/lifecycle-editor-runtime.cpp').read_text().replace('// ORIGINAL_TEST_BINDING',seams).replace('// ORIGINAL_PENDING_PROVIDER_DISPATCH',dispatch))
-        subprocess.run(['/usr/lib64/qt6/libexec/moc',str(cpp),'-o',str(cls.stage/'lifecycle-editor-runtime.moc')],check=True,timeout=30)
+        subprocess.run([str(Path(subprocess.check_output(['pkg-config', '--variable=libexecdir', 'Qt6Core'], text=True).strip()) / 'moc'),str(cpp),'-o',str(cls.stage/'lifecycle-editor-runtime.moc')],check=True,timeout=30)
         flags=shlex.split(subprocess.check_output(['pkg-config','--cflags','--libs','Qt6Core','Qt6Gui','Qt6Quick','Qt6Qml','Qt6Test'],text=True));cls.binary=cls.stage/'check'
         subprocess.run(['c++','-std=c++17','-fPIC','-DOVERTE_E2E_FEATURE_TESTS','-DANDROID_APP_PHONE_INTERFACE','-I'+str(ROOT),
             '-I'+str(cls.stage),'-I'+str(ROOT/'libraries/shared/src'),'-I'+str(ROOT/'libraries/ui/src'),str(cpp),

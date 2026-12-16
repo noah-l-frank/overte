@@ -50,7 +50,7 @@ class AssetsBakeNativeTests(unittest.TestCase):
             (root/'oven').write_text('#!/bin/sh\nexit 0\n');(root/'oven').chmod(0o700)
             body=root/'input.fbx';body.write_bytes(b'explicit synthetic oven input')
             flags=subprocess.check_output(['pkg-config','--cflags','--libs','Qt6Core'],text=True).split()
-            subprocess.run(['/usr/lib64/qt6/libexec/moc','-DOVERTE_E2E_FEATURE_TESTS',str(ROOT/'assignment-client/src/assets/BakeAssetTask.h'),'-o',str(moc)],check=True,capture_output=True,text=True)
+            subprocess.run([str(Path(subprocess.check_output(['pkg-config', '--variable=libexecdir', 'Qt6Core'], text=True).strip()) / 'moc'),'-DOVERTE_E2E_FEATURE_TESTS',str(ROOT/'assignment-client/src/assets/BakeAssetTask.h'),'-o',str(moc)],check=True,capture_output=True,text=True)
             run=subprocess.run(['c++','-std=c++17','-fPIC','-DOVERTE_E2E_FEATURE_TESTS','-I'+str(ROOT),'-I'+str(seam),'-I'+str(ROOT/'assignment-client/src/assets'),str(cpp),str(moc),str(ROOT/'assignment-client/src/assets/BakeAssetTask.cpp'),'-o',str(root/'check'),*flags],capture_output=True,text=True)
             self.assertEqual(0,run.returncode,run.stderr)
             run=subprocess.run([str(root/'check'),str(body.resolve())],env=env,capture_output=True,text=True,timeout=5)
@@ -90,7 +90,7 @@ server._e2eBakeOriginals->publish("12345678-1234-4234-8234-123456789abc","123456
 #include "check.moc"
 '''.replace('METHOD',method))
             flags=subprocess.check_output(['pkg-config','--cflags','--libs','Qt6Core'],text=True).split()
-            subprocess.run(['/usr/lib64/qt6/libexec/moc',str(cpp),'-o',str(root/'check.moc')],check=True,capture_output=True,text=True)
+            subprocess.run([str(Path(subprocess.check_output(['pkg-config', '--variable=libexecdir', 'Qt6Core'], text=True).strip()) / 'moc'),str(cpp),'-o',str(root/'check.moc')],check=True,capture_output=True,text=True)
             run=subprocess.run(['c++','-std=c++17','-fPIC','-DOVERTE_E2E_FEATURE_TESTS','-I'+str(ROOT),str(cpp),'-o',str(root/'check'),*flags],capture_output=True,text=True)
             self.assertEqual(0,run.returncode,run.stderr)
             run=subprocess.run([str(root/'check')],env=os.environ|dict(OVERTE_E2E_ASSETS_ORIGINALS=str(out)),capture_output=True,text=True,timeout=5)

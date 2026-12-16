@@ -35,7 +35,7 @@ end=source.index('\nQVariantMap TestScriptingInterface::phoneSnapshotReadback(',
 
 flags=shlex.split(subprocess.check_output(['pkg-config','--cflags','--libs','Qt6Core','Qt6Test','Qt6Quick','Qt6Qml'],text=True))
 moc=build/'moc_SettingManager.cpp'
-subprocess.run(['/usr/lib64/qt6/libexec/moc','-DOVERTE_E2E_FEATURE_TESTS',str(ROOT/'libraries/shared/src/SettingManager.h'),'-o',str(moc)],check=True,timeout=30)
+subprocess.run([str(Path(subprocess.check_output(['pkg-config', '--variable=libexecdir', 'Qt6Core'], text=True).strip()) / 'moc'),'-DOVERTE_E2E_FEATURE_TESTS',str(ROOT/'libraries/shared/src/SettingManager.h'),'-o',str(moc)],check=True,timeout=30)
 binary=build/'snapshot-settings-runtime'
 subprocess.run(['c++','-std=c++17','-fPIC','-DOVERTE_E2E_FEATURE_TESTS','-DANDROID_APP_PHONE_INTERFACE',
     '-I'+str(build),'-I'+str(ROOT),'-I'+str(ROOT/'libraries/shared/src'),

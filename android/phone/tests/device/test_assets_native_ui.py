@@ -163,7 +163,7 @@ class AssetsNativeUITests(unittest.TestCase):
             bundle=stage/('feature-assets-'+'a'*32)/'gltf-bundle';(bundle/'mesh').mkdir(parents=True);(bundle/'textures').mkdir()
             for name,data in (('main.gltf',b'actual main bytes'),('mesh/triangle.bin',b'actual mesh bytes'),('textures/checker.png',b'actual texture bytes')):(bundle/name).write_bytes(data)
             (stage/'source.cpp').write_text(SOURCE)
-            subprocess.run(['/usr/lib64/qt6/libexec/moc',str(ROOT/'libraries/ui/src/FileDialogHelper.h'),'-o',str(stage/'helper-moc.cpp')],check=True,timeout=30)
+            subprocess.run([str(Path(subprocess.check_output(['pkg-config', '--variable=libexecdir', 'Qt6Core'], text=True).strip()) / 'moc'),str(ROOT/'libraries/ui/src/FileDialogHelper.h'),'-o',str(stage/'helper-moc.cpp')],check=True,timeout=30)
             subprocess.run(['c++','-std=c++17','-fPIC','-fmax-errors=2','-DOVERTE_E2E_FEATURE_TESTS','-DANDROID_APP_PHONE_INTERFACE',
                 '-I'+str(ROOT),'-I'+str(ROOT/'libraries/shared/src'),'-I'+str(ROOT/'libraries/ui/src'),
                 str(stage/'source.cpp'),str(ROOT/'libraries/ui/src/FileDialogHelper.cpp'),str(ROOT/'libraries/ui/src/ui/NativeFieldInput.cpp'),

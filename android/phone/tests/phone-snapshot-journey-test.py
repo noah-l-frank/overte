@@ -148,7 +148,14 @@ class BoundPhoneSnapshotJourney(unittest.TestCase):
 
     def test_complete_profile_requires_original_ownership_before_any_normal_input(self):
         instance,native=self.native();native.artifacts.mkdir(mode=0o700)
-        with patch.dict(os.environ,{'OVERTE_PHONE_FEATURE_SNAPSHOTS':'1'}),patch.object(instance,'_snapshot_settings',side_effect=RuntimeError('Explicit missing native source seam')):
+        # Satisfy the independent account and transport preconditions so that
+        # this test reaches the intended missing-settings failure.
+        with (patch.dict(os.environ, {'OVERTE_PHONE_FEATURE_SNAPSHOTS': '1'}),
+              patch.object(instance, 'account_fixture_configuration', return_value={}),
+              patch.object(instance, '_snapshots_configuration', return_value={}),
+              patch.object(instance, '_feature_fixture_client') as fixture,
+              patch.object(instance, '_snapshot_settings', side_effect=RuntimeError('Explicit missing native source seam'))):
+            fixture.return_value.url = 'https://fixture.invalid/'
             with self.assertRaisesRegex(RuntimeError,'foundation input or complete handback'):native.invoke('snapshot.open')
         self.assertEqual([],native.inputs);self.assertEqual(0,native.captures)
         from adapters.normal_feature_state import PrivateFeatureState

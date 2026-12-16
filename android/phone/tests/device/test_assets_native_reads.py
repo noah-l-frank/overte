@@ -185,7 +185,7 @@ class AssetsNativeReadTests(unittest.TestCase):
     def test_actual_native_method_copies_network_originals_and_retires_real_requests(self):
         self.assertIsNotNone(shutil.which('c++'))
         flags=subprocess.check_output(['pkg-config','--cflags','--libs','Qt6Core'],text=True).split()
-        moc=Path('/usr/lib64/qt6/libexec/moc');self.assertTrue(moc.is_file())
+        moc=Path(subprocess.check_output(['pkg-config', '--variable=libexecdir', 'Qt6Core'], text=True).strip()) / 'moc';self.assertTrue(moc.is_file())
         text=(ROOT/'interface/src/scripting/TestScriptingInterface.cpp').read_text()
         start=text.index('QVariantMap TestScriptingInterface::phoneAssetsRead(')
         end=text.index('\nQVariantMap TestScriptingInterface::',start+1)
