@@ -1,6 +1,7 @@
 # Shared Jenkins control plane
 
-For operation of the maintainer's private Proxmox laboratory, start with the
+For operation of the Proxmox laboratory through the official `overte-jenkins`
+CLI, start with the
 [Jenkins operator guide](../../../docs/portal/jenkins/index.md) and its dated
 status. That personal setup is not a public service or a contributor prerequisite
 for this hobby fork. This page owns the checked-in shared pipeline contracts;
@@ -12,6 +13,13 @@ bootstrap code and mocked host tests do not authorize starting it again. All
 maintainer hardware/device runs use the prepared `overte-jenkins` wrapper against
 Proxmox; an unavailable controller is not a reason to run device automation on
 the workstation. Local source builds and device-free self-tests remain separate.
+
+The parameterized Android Phone job is documented in
+[Pixel feature job](PHONE_FEATURE_JOB.md). It uses the common catalog for the
+existing 35-module baseline, fourteen feature areas, and individual tests.
+Its default plan execution uses no device. Live execution preserves the first
+failure and publishes validated diagnostic logs while the debug hold remains
+active. Source registration and host checks never imply device acceptance.
 
 This directory provides the portable Jenkins wrapper for the device-control
 plane. Jenkins supplies scheduling, an exclusive target lock, credential
@@ -89,6 +97,27 @@ Cleanup is bounded to marker-protected per-build paths and is idempotent. A
 cleanup failure remains a build failure and must not be hidden by a retry.
 Hardware runs, device jobs, and laboratory mutations are outside the scope of
 the device-free checks above.
+
+### Complete diagnostic text
+
+`diagnostic_logs.py` is an opt-in publisher for focused debugging. It keeps
+the complete original in its private, owner-only location and publishes a
+redacted representation in UTF-8 parts of at most 1 MiB. Redaction happens
+before splitting, using actual private values from the selected run as well
+as credential, URL, address, and identity patterns. Every part is checked
+against the artifact privacy categories. `index.json` records original and
+public hashes, sizes, line counts, and encoding changes; output is never
+silently truncated. A failed privacy or original-identity check blocks
+publication. A caller must verify the complete generation before archiving it.
+
+The publisher does not change test verdicts, target locks, time limits, or
+cleanup policy. Historical server logs remain historical evidence; publication
+does not establish that a server is currently running or that a device test
+passed. Validate the publisher without a device:
+
+```bash
+python3 -B tests/device/jenkins/test_diagnostic_logs.py
+```
 
 ## Android Phone target isolation
 

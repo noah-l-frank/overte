@@ -226,6 +226,7 @@ test("inactive screens reject playback messages and shutdown releases the active
     assert.deepEqual([...state.Script.timers.keys()], [completionTimer]);
     assert.equal(state.avatarCalls.at(-1)[0], "override");
     state.tablet.fromQml.emit({ method: "phoneEmote.play", name: "Waving" });
+    state.tablet.fromQml.emit({ method: "phoneEmote.play", name: "Love" });
     assert.equal(state.avatarCalls.length, playbackCalls);
     assert.deepEqual([...state.Script.timers.keys()], [completionTimer]);
     state.Script.end();

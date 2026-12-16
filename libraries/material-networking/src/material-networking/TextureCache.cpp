@@ -22,6 +22,7 @@
 
 #include <QCryptographicHash>
 #include <QImageReader>
+#include <QBuffer>
 #include <QRunnable>
 #include <QThreadPool>
 #include <QNetworkReply>
@@ -177,6 +178,20 @@ static const float HIGH_MIPS_LOAD_PRIORITY { 9.0f }; // Make sure high mips load
 std::function<gpu::TexturePointer(const QUuid&)> Texture::_unboundTextureForUUIDOperator { nullptr };
 
 #if defined(ANDROID_APP_PHONE_INTERFACE)
+static bool phoneTinyColorPalette(const QByteArray& content, image::TextureUsage::Type type) {
+    if (type != image::TextureUsage::DEFAULT_TEXTURE && type != image::TextureUsage::STRICT_TEXTURE
+            && type != image::TextureUsage::ALBEDO_TEXTURE && type != image::TextureUsage::EMISSIVE_TEXTURE) {
+        return false;
+    }
+    // Metadata only: do not decode pixels before the image allocation guard.
+    QBuffer input;
+    input.setData(content);
+    input.open(QIODevice::ReadOnly);
+    QImageReader reader(&input);
+    const auto size = reader.size();
+    return size.isValid() && size.width() <= 4 && size.height() <= 4;
+}
+
 static int phoneLoadingCacheNamespace(const char* value, int length) {
     if ((length != 1 && length != 2) || value[0] < '1' || value[0] > '9') {
         return 0;
@@ -488,6 +503,18 @@ QSharedPointer<Resource> TextureCache::createResourceCopy(const QSharedPointer<R
 
 int networkTexturePointerMetaTypeId = qRegisterMetaType<QWeakPointer<NetworkTexture>>();
 
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+void NetworkTexture::e2eRecordCreateTexture() {
+    if (QThread::currentThread()!=thread()) {
+        _e2eCreateTexture.resource({},false,false,0,0,false);return;
+    }
+    const auto texture=_textureSource ? _textureSource->getGPUTexture() : gpu::TexturePointer();
+    const auto url=QString::fromLatin1(QCryptographicHash::hash(getURL().toString().toUtf8(),QCryptographicHash::Sha256).toHex());
+    _e2eCreateTexture.resource(url,isLoaded(),isFailed(),texture ? texture->getWidth() : 0,
+        texture ? texture->getHeight() : 0,true);
+}
+#endif
+
 NetworkTexture::NetworkTexture(const QUrl& url, bool resourceTexture) :
     Resource(url),
     Texture()
@@ -496,6 +523,11 @@ NetworkTexture::NetworkTexture(const QUrl& url, bool resourceTexture) :
         _textureSource = std::make_shared<gpu::TextureSource>(url);
         _loaded = true;
     }
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    connect(this,&Resource::finished,this,[this](bool) { e2eRecordCreateTexture(); },Qt::DirectConnection);
+    connect(this,&Resource::onRefresh,this,[this] { e2eRecordCreateTexture(); },Qt::DirectConnection);
+    e2eRecordCreateTexture();
+#endif
 }
 
 NetworkTexture::NetworkTexture(const NetworkTexture& other) :
@@ -509,6 +541,11 @@ NetworkTexture::NetworkTexture(const NetworkTexture& other) :
     _maxNumPixels(other._maxNumPixels),
     _content(other._content)
 {
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    _e2eCreateTexture.copyFrom(other._e2eCreateTexture);
+    connect(this,&Resource::finished,this,[this](bool) { e2eRecordCreateTexture(); },Qt::DirectConnection);
+    connect(this,&Resource::onRefresh,this,[this] { e2eRecordCreateTexture(); },Qt::DirectConnection);
+#endif
     if (_width == 0 || _height == 0 ||
         other._currentlyLoadingResourceType == ResourceType::META ||
         (other._currentlyLoadingResourceType == ResourceType::KTX && other._ktxResourceState != KTXResourceState::WAITING_FOR_MIP_REQUEST)) {
@@ -1441,6 +1478,9 @@ void NetworkTexture::loadTextureContent(const QByteArray& content) {
         return;
     }
 
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    _e2eCreateTexture.decode(content);
+#endif
     QThreadPool::globalInstance()->start(new ImageReader(_self, _url, content, _extraHash, _maxNumPixels, _sourceChannel));
 }
 
@@ -1463,6 +1503,9 @@ void NetworkTexture::refresh() {
     }
 
     _ktxResourceState = PENDING_INITIAL_LOAD;
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    _e2eCreateTexture.refresh();
+#endif
 #if defined(ANDROID_APP_PHONE_INTERFACE)
     _phoneProbeInitialKtxCache = false;
 #endif
@@ -1543,6 +1586,13 @@ void ImageReader::read() {
         QCryptographicHash hasher(QCryptographicHash::Md5);
         hasher.addData(_content);
         hasher.addData(std::to_string(_extraHash).c_str());
+#if defined(ANDROID_APP_PHONE_INTERFACE)
+        if (phoneTinyColorPalette(_content, networkTexture->getTextureType())) {
+            // Tiny color palettes use lossless RGBA instead of ETC2.
+            // Preserve other cached textures and let old entries expire normally.
+            hasher.addData("phone-tiny-color-rgba-v1");
+        }
+#endif
         hash = hasher.result().toHex().toStdString();
         loadingId = hash;
         PHONE_LOADING("phase=image_source id=%s url_hash=%s bytes=%d type=%d", hash.c_str(),

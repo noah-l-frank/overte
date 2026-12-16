@@ -38,6 +38,10 @@
 #include "AssetServerLogging.h"
 #include "BakeAssetTask.h"
 #include "SendAssetTask.h"
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(Q_OS_UNIX)
+#include <QRegularExpression>
+#include <QThread>
+#endif
 #include "UploadAssetTask.h"
 
 static const uint8_t MIN_CORES_FOR_MULTICORE = 4;
@@ -120,6 +124,13 @@ void AssetServer::bakeAsset(const AssetUtils::AssetHash& assetHash, const AssetU
         auto task = std::make_shared<BakeAssetTask>(assetHash, assetPath, filePath);
         task->setAutoDelete(false);
         _pendingBakes[assetHash] = task;
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(Q_OS_UNIX)
+        const auto originals=_e2eBakeOriginals;const auto instance=originals->begin(assetHash,assetPath,int(currentBakeVersionForAssetType(assetTypeForFilename(assetPath))));
+        _e2eBakeInstances.insert(task.get(),instance);
+        connect(task.get(),&QObject::destroyed,this,[this,identity=task.get()] { _e2eBakeInstances.remove(identity); });
+        task->e2eOriginalEvent=[originals,instance](const QString& kind,qint64 pid,int code,int status) { originals->event(instance,kind,pid,code,status); };
+        connect(task.get(),&QObject::destroyed,[originals,instance] { originals->event(instance,"destroyed"); });
+#endif
 
         connect(task.get(), &BakeAssetTask::bakeComplete, this, &AssetServer::handleCompletedBake);
         connect(task.get(), &BakeAssetTask::bakeFailed, this, &AssetServer::handleFailedBake);
@@ -352,6 +363,11 @@ void AssetServer::aboutToFinish() {
 }
 
 void AssetServer::run() {
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(Q_OS_UNIX)
+    if (_e2eBakeOriginals->enabled()) {
+        auto timer=new QTimer(this);connect(timer,&QTimer::timeout,this,&AssetServer::e2ePublishBakeOriginals);timer->start(100);
+    }
+#endif
 
     qCDebug(asset_server) << "Waiting for connection to domain to request settings from domain-server.";
 
@@ -557,6 +573,42 @@ void AssetServer::cleanupUnmappedFiles() {
     }
 }
 
+static bool hasReferenceOutsideOwnBakedContent(const AssetUtils::Mappings& mappings,
+                                             const AssetUtils::AssetHash& hash) {
+    const auto ownBakedFolder = AssetUtils::HIDDEN_BAKED_CONTENT_FOLDER + hash + "/";
+    return std::any_of(mappings.begin(), mappings.end(), [&](const auto& mapping) {
+        return mapping.second == hash && !mapping.first.startsWith(ownBakedFolder);
+    });
+}
+
+static void removeOrphanedBakedMappings(AssetUtils::Mappings& mappings,
+                                      QSet<QString>& hashesToCheckForDeletion) {
+    auto pending = hashesToCheckForDeletion.values();
+    while (!pending.isEmpty()) {
+        const auto hash = pending.takeLast();
+        if (hasReferenceOutsideOwnBakedContent(mappings, hash)) {
+            continue;
+        }
+        const auto ownBakedFolder = AssetUtils::HIDDEN_BAKED_CONTENT_FOLDER + hash + "/";
+        auto mapping = mappings.begin();
+        while (mapping != mappings.end()) {
+            if (mapping->first.startsWith(ownBakedFolder)) {
+                const auto dependentHash = mapping->second;
+                hashesToCheckForDeletion.insert(dependentHash);
+                pending.append(dependentHash);
+                mapping = mappings.erase(mapping);
+            } else {
+                ++mapping;
+            }
+        }
+    }
+
+    // Dependencies shared by another public mapping or bake remain live.
+    for (const auto& mapping : mappings) {
+        hashesToCheckForDeletion.remove(mapping.second);
+    }
+}
+
 void AssetServer::cleanupBakedFilesForDeletedAssets() {
     qCInfo(asset_server) << "Performing baked asset cleanup for deleted assets";
 
@@ -576,13 +628,8 @@ void AssetServer::cleanupBakedFilesForDeletedAssets() {
 
     // enumerate the hashes for which we have baked content
     for (const auto& hash : bakedHashes) {
-        // check if we have a mapping that points to this hash
-        auto matchingMapping = std::find_if(std::begin(_fileMappings), std::end(_fileMappings),
-                                            [&hash](const std::pair<AssetUtils::AssetPath, AssetUtils::AssetHash> mappingPair) {
-            return mappingPair.second == hash;
-        });
-
-        if (matchingMapping == std::end(_fileMappings)) {
+        // A disabled bake's own alias does not keep its deleted source alive.
+        if (!hasReferenceOutsideOwnBakedContent(_fileMappings, hash)) {
             // we didn't find a mapping for this hash, remove any baked content we still have for it
             removeBakedPathsForDeletedAsset(hash);
         }
@@ -1165,17 +1212,13 @@ bool AssetServer::deleteMappings(const AssetUtils::AssetPathList& paths) {
         }
     }
 
+    // Include owned bake aliases and outputs in this same persistence step.
+    // Failure restores the entire old map before any asset file is removed.
+    removeOrphanedBakedMappings(_fileMappings, hashesToCheckForDeletion);
+
     // deleted the old mappings, attempt to persist to file
     if (writeMappingsToFile()) {
         // persistence succeeded we are good to go
-
-        // TODO iterate through hashesToCheckForDeletion instead
-        for (auto& pair : _fileMappings) {
-            auto it = hashesToCheckForDeletion.find(pair.second);
-            if (it != hashesToCheckForDeletion.end()) {
-                hashesToCheckForDeletion.erase(it);
-            }
-        }
 
         // we now have a set of hashes that are unmapped - we will delete those asset files
         for (auto& hash : hashesToCheckForDeletion) {
@@ -1184,8 +1227,6 @@ bool AssetServer::deleteMappings(const AssetUtils::AssetPathList& paths) {
 
             if (removeableFile.remove()) {
                 qCDebug(asset_server) << "\tDeleted" << hash << "from asset files directory since it is now unmapped.";
-
-                removeBakedPathsForDeletedAsset(hash);
             } else {
                 qCDebug(asset_server) << "\tAttempt to delete unmapped file" << hash << "failed";
             }
@@ -1319,6 +1360,9 @@ void AssetServer::handleFailedBake(QString originalAssetHash, QString assetPath,
 
     writeMetaFile(originalAssetHash, meta);
 
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(Q_OS_UNIX)
+    e2eFinishBakeOriginal(originalAssetHash,"failed");
+#endif
     _pendingBakes.remove(originalAssetHash);
 }
 
@@ -1342,6 +1386,9 @@ void AssetServer::handleCompletedBake(QString originalAssetHash, QString origina
 
         writeMetaFile(originalAssetHash, meta);
 
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(Q_OS_UNIX)
+        e2eFinishBakeOriginal(originalAssetHash,errorCompletingBake ? "failed" : "complete");
+#endif
         _pendingBakes.remove(originalAssetHash);
     };
 
@@ -1475,6 +1522,9 @@ void AssetServer::handleAbortedBake(QString originalAssetHash, QString assetPath
     qDebug() << "Aborted bake:" << originalAssetHash;
 
     // for an aborted bake we don't do anything but remove the BakeAssetTask from our pending bakes
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(Q_OS_UNIX)
+    e2eFinishBakeOriginal(originalAssetHash,"aborted");
+#endif
     _pendingBakes.remove(originalAssetHash);
 }
 
@@ -1601,3 +1651,53 @@ bool AssetServer::setBakingEnabled(const AssetUtils::AssetPathList& paths, bool 
     }
     return true;
 }
+
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(Q_OS_UNIX)
+void AssetServer::e2eFinishBakeOriginal(const QString& hash,const QString& outcome) {
+    const auto current=_pendingBakes.find(hash);const auto actual=sender();
+    if (QThread::currentThread()!=thread() || !actual || current==_pendingBakes.end() || current.value().get()!=actual || !_e2eBakeInstances.contains(actual)) {
+        _e2eBakeOriginals->invalidate();return;
+    }
+    _e2eBakeOriginals->event(_e2eBakeInstances.value(actual),outcome);
+}
+void AssetServer::e2ePublishBakeOriginals() {
+    if (QThread::currentThread()!=thread() || _e2eOriginalContextPending) { return; }
+    const auto nodes=DependencyManager::get<NodeList>();auto bridge=new QObject;auto original=std::make_shared<QVariantMap>();
+    bridge->moveToThread(nodes->thread());_e2eOriginalContextPending=true;
+    connect(this,&QObject::destroyed,bridge,&QObject::deleteLater,Qt::QueuedConnection);
+    connect(nodes.data(),&QObject::destroyed,bridge,&QObject::deleteLater);
+    connect(bridge,&QObject::destroyed,this,[this,original] {
+        _e2eOriginalContextPending=false;
+        if (!original->isEmpty()) { e2eWriteBakeOriginals(*original); }
+    },Qt::QueuedConnection);
+    if (!QMetaObject::invokeMethod(nodes.data(),[node=nodes.data(),bridge,original] {
+        if (QThread::currentThread()==node->thread()) {
+            *original={{"domainId",node->getDomainHandler().getUUID().toString(QUuid::WithoutBraces)},
+                {"assetServerId",node->getSessionUUID().toString(QUuid::WithoutBraces)},
+                {"capturedEpochMs",QDateTime::currentMSecsSinceEpoch()}};
+        }
+        bridge->deleteLater();
+    },Qt::QueuedConnection)) { bridge->deleteLater(); }
+}
+void AssetServer::e2eWriteBakeOriginals(const QVariantMap& context) {
+    if (QThread::currentThread()!=thread() || QDateTime::currentMSecsSinceEpoch()-context.value("capturedEpochMs").toLongLong()>1500) { return; }
+    QVariantList mappings,blobs;
+    for (const auto& entry:_fileMappings) {
+        mappings.append(QVariantMap{{"path",entry.first},{"hash",entry.second}});
+    }
+    // Include every actual stored hash, including unreferenced leftovers. The
+    // fixture reducer must reject residual owned blobs after normal deletion.
+    const auto files=_filesDirectory.entryInfoList(QDir::Files|QDir::Hidden|QDir::NoDotAndDotDot,QDir::Name);
+    qint64 total=0;
+    for (const auto& info:files) {
+        const auto name=info.fileName();if (!QRegularExpression("\\A[0-9a-f]{64}\\z").match(name).hasMatch()) { continue; }
+        QFile file(info.filePath());QString sha;auto size=info.size();
+        total+=size;
+        if (files.size()<=4096 && total<=8*1024*1024 && size>0 && size<=1024*1024 && !info.isSymLink() && file.open(QIODevice::ReadOnly)) {
+            QCryptographicHash hash(QCryptographicHash::Sha256);if (hash.addData(&file)) { sha=QString::fromLatin1(hash.result().toHex()); }
+        }
+        blobs.append(QVariantMap{{"hash",name},{"actualSha256",sha},{"bytes",size}});
+    }
+    _e2eBakeOriginals->publish(context.value("domainId").toString(),context.value("assetServerId").toString(),mappings,blobs,_pendingBakes.size(),context.value("capturedEpochMs").toLongLong());
+}
+#endif

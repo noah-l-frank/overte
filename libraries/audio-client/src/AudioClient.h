@@ -19,6 +19,11 @@
 #include <QVariantMap>
 #endif
 
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include <QVariantMap>
+#include "RecordedPreviewObservation.h"
+#endif
+
 #include <fstream>
 #include <memory>
 #include <vector>
@@ -64,6 +69,9 @@
 #include "AudioFileWav.h"
 #include "HifiAudioDeviceInfo.h"
 #include "PhoneVoiceTestBuffer.h"
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+#include "PhoneAudioFixtureInput.h"
+#endif
 
 #if defined(WEBRTC_AUDIO)
 #  define WEBRTC_APM_DEBUG_DUMP 0
@@ -262,6 +270,16 @@ public slots:
     virtual void toggleLocalEcho() override { setLocalEcho(!_shouldEchoLocally); }
     void startRecordedVoiceTest() override;
     void cancelRecordedVoiceTest() override;
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    QVariantMap featureRecordedVoiceObservation() const;
+    QVariantMap featureRecordedVoiceEvidence() const;
+    void releaseFeatureRecordedVoiceEvidence();
+#if defined(ANDROID_APP_PHONE_INTERFACE)
+    QVariantMap phoneAudioFixtureObservation() const;
+    bool armPhoneAudioFixture(const QByteArray& pcm, const QVariantMap& receipt);
+    void releasePhoneAudioFixture();
+#endif
+#endif
 
     virtual bool getServerEcho() override { return _shouldEchoToServer; }
     virtual void setServerEcho(bool serverEcho) override { _shouldEchoToServer = serverEcho; }
@@ -419,6 +437,18 @@ private:
     QTimer* _recordedVoiceTestTimer { nullptr };
     QElapsedTimer _recordedVoiceTestElapsed;
     QElapsedTimer _recordedVoiceTestDrainElapsed;
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    QVariantMap _e2eRecordedVoiceEvent;
+    quint64 _e2eRecordedVoiceSequence {0}, _e2eRecordedVoiceCycle {0};
+    qint64 _e2eRecordedVoiceStarted {0};
+    int _e2eRecordedVoiceCaptureRate {0}, _e2eRecordedVoiceCaptureChannels {0};
+    bool _e2eRecordedVoiceHistoryComplete {true};
+    QVariantList _e2eRecordedVoiceHistory;
+    overte::e2e::RecordedPreviewObservation _e2eRecordedPreview;
+#if defined(ANDROID_APP_PHONE_INTERFACE)
+    overte::e2e::PhoneAudioFixtureInput _e2ePhoneAudioInput;
+#endif
+#endif
     void finishRecordedVoiceTest(const QString& phase, const QString& error = QString());
     void publishRecordedVoiceTestStatus(const QString& phase, const QString& error = QString());
     bool recordedVoiceTestInputAvailable() const;

@@ -288,6 +288,14 @@ class JenkinsGlueTest(unittest.TestCase):
                 (destination / "pipeline-error.txt").read_text(encoding="utf-8"),
             )
 
+    def test_phone_adapters_use_the_android_acceptance_policy(self):
+        for manifest in ("android/phone/device-tests/adapter.json",
+                         "tests/device/adapters/android-phone/adapter.json"):
+            with self.subTest(manifest=manifest):
+                status = RUN_CI.acceptance_status(
+                    ROOT, ROOT / manifest, ROOT / "tests/device/catalog.json", "smoke")
+                self.assertEqual("android", status["platform"])
+
     def test_acceptance_status_rejects_unmapped_adapter(self):
         with tempfile.TemporaryDirectory(prefix="overte-jenkins-acceptance-") as name:
             manifest = Path(name) / "adapter.json"

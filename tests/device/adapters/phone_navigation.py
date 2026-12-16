@@ -2,12 +2,46 @@
 # Copyright 2026 Overte contributors.
 # SPDX-License-Identifier: Apache-2.0
 import re
+from urllib.parse import unquote, urlsplit
 
-from adapters.normal_ui import Locator, NativeUIError
+from adapters.normal_ui import Locator, NativeUIError, W3C_ELEMENT
 from navigation_observation import OPERATIONS, viewpoint_urls
 
 PACKAGE = 'io.github.noah_be.overte.phone'
 PROFILE = 'phone-native-v1'
+
+
+def controlled_domain_url(url, expected_url, expected_host):
+    """Validate input scope only; connection/arrival requires fresh probes."""
+    from contracts import validate_operation_arguments
+    for candidate in (url, expected_url):
+        if (type(candidate) is not str or not 1 <= len(candidate) <= 2048
+                or any(ord(char) < 33 or ord(char) == 127 for char in candidate)):
+            raise NativeUIError('Normal Phone domain URL is invalid')
+        validate_operation_arguments('navigation.enter-domain', {'url': candidate})
+    parsed = urlsplit(expected_url)
+    if (not 1 <= parsed.port <= 65535
+            or type(expected_host) is not str or not expected_host or len(expected_host) > 253
+            or expected_host.lower() != parsed.hostname.lower() or url != expected_url):
+        raise NativeUIError('Normal Phone domain input differs from its controlled environment')
+    return url
+
+
+def phone_ime_visible(raw):
+    """Read one explicit Android IME header; missing fields never mean hidden."""
+    try:
+        bounded = type(raw) is str and '\0' not in raw and len(raw.encode('utf-8')) <= 131072
+    except UnicodeError:
+        bounded = False
+    if not bounded:
+        raise NativeUIError('Normal Phone keyboard observation is invalid')
+    fields = re.findall(r'(?<![A-Za-z0-9_])mInputShown=([^\s]*)', raw)
+    headers = re.findall(r'(?m)^[ \t]*(?:mShowRequested=(?:true|false)[ \t]+'
+        r'mShowExplicitlyRequested=(?:true|false)[ \t]+mShowForced=(?:true|false)[ \t]+)?'
+        r'mInputShown=(true|false)(?:[ \t][^\r\n]*)?$', raw)
+    if len(fields) != 1 or len(headers) != 1 or fields[0] != headers[0]:
+        raise NativeUIError('Normal Phone keyboard observation is missing or ambiguous')
+    return headers[0] == 'true'
 
 
 def validate_profile(value):
@@ -35,11 +69,11 @@ def validate_state(value):
 
 
 class PhoneNavigation:
-    def __init__(self, ui, profile, state, identity, process_identity, save):
+    def __init__(self, ui, profile, state, identity, process_identity, save, *, read_ime=None):
         self.ui = ui
         self.profile = validate_profile(profile)
         self.urls = set(viewpoint_urls(self.profile['sceneUrl']).values())
-        self.state, self.save = state, save
+        self.state, self.save, self.read_ime = state, save, read_ime
         # A native installed-code binding must already be independently verified.
         if (not isinstance(identity, dict)
                 or set(identity) != {'schemaVersion', 'sourceRevision', 'artifactSha256', 'installedCandidateVerified'}
@@ -56,7 +90,6 @@ class PhoneNavigation:
                 raise NativeUIError('Normal Phone navigation ownership belongs to a different application')
         self.goto_entry = Locator('accessibility id', 'Go to destination')
         self.address = self.resource('PhoneAddressField')
-        self.go = self.resource('PhoneAddressGoButton')
         self.cancel = self.resource('PhoneAddressCancelButton')
         self.tablet_entry = self.resource('tablet.open')
         self.close_tablet = self.resource('nav.close')
@@ -123,6 +156,65 @@ class PhoneNavigation:
         # A history endpoint disables its unavailable direction. The selected
         # Back/Forward click below resolves one visible enabled control itself.
 
+    def submit_address(self, url):
+        """Send one Android Enter to the same observed focused address field.
+
+        The installed Phone AddressBarDialog binds Keys.onReturnPressed to
+        its ordinary goToAddress(). An SDK key event preserves that path;
+        a text/value call containing a WebDriver key is not a key-event proof.
+        """
+        field = self.ui._resolve(self.address)
+        if type(field) is not str or not field.startswith('/element/'):
+            raise NativeUIError('Normal Phone address element is malformed')
+        origin = {W3C_ELEMENT: unquote(field[len('/element/'):])}
+        if self.ui._element(origin) != field:
+            raise NativeUIError('Normal Phone address element is malformed')
+        self.ui._check()
+        text = self.ui._request('GET', field + '/text')
+        focused = self.ui._request('GET', field + '/attribute/focused')
+        self.ui._check()
+        if type(text) is not str or text != url:
+            raise NativeUIError('Normal Phone destination changed before Enter')
+        if type(focused) is str and focused in ('true', 'false'):
+            focused = focused == 'true'
+        if type(focused) is not bool:
+            raise NativeUIError('Normal Phone editor focus observation is invalid')
+        if not focused:
+            raise NativeUIError('Normal Phone address editor lost focus before Enter')
+        # KEYCODE_ENTER (66), once. Never retry an uncertain SDK reply or fall
+        # back to another submission mechanism. Fresh world probes prove arrival.
+        self.ui._request('POST', '/appium/device/press_keycode', {'keycode': 66})
+        self.ui._check()
+
+    def load_scene(self, url):
+        """Submit precisely the approved controlled scene through the ordinary dialog.
+
+        This internal foundation path supplies an input receipt only. Existing
+        session/modules must independently observe actual departure/arrival.
+        """
+        from navigation_observation import owned_scene
+        owned_scene(url)
+        if url!=self.profile['sceneUrl']:
+            raise NativeUIError('Normal Phone scene input differs from its approved scene')
+        self.open_address()
+        self.ui.click(self.address)
+        self.ui.replace_text(self.address,url)
+        self.submit_address(url)
+        self.ui.wait_absent(self.address)
+        self.mark('addressOwned',False)
+        return {'requested':True}
+
+    def enter_domain(self, url, expected_url, expected_host):
+        """Submit the exact controlled hifi input through the ordinary editor."""
+        controlled_domain_url(url, expected_url, expected_host)
+        self.open_address()
+        self.ui.click(self.address)
+        self.ui.replace_text(self.address, url)
+        self.submit_address(url)
+        self.ui.wait_absent(self.address)
+        self.mark('addressOwned', False)
+        return {'requested': True}
+
     def invoke(self, operation, arguments):
         if operation not in OPERATIONS:
             raise ValueError('Unknown normal Phone navigation operation')
@@ -134,8 +226,9 @@ class PhoneNavigation:
             if arguments['url'] not in self.urls:
                 raise NativeUIError('Normal Phone navigation URL differs from its configured owned scene')
             self.open_address()
+            self.ui.click(self.address)
             self.ui.replace_text(self.address, arguments['url'])
-            self.ui.click(self.go)
+            self.submit_address(arguments['url'])
             self.ui.wait_absent(self.address)
             self.mark('addressOwned', False)
         elif operation in {'places.back', 'places.forward'}:

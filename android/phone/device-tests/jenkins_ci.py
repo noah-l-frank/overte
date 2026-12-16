@@ -31,7 +31,10 @@ def load_shared_helper():
 
 def main() -> int:
     helper = load_shared_helper()
-    helper.SUITES.update(PHONE_SUITES)
+    if helper.arguments().action in {"run-suite", "stage-results"}:
+        suite = helper.checked_suite(REPOSITORY_ROOT / "tests/device/catalog.json")
+        if suite not in PHONE_SUITES:
+            helper.fail("Unsupported Android Phone suite")
     return helper.main()
 
 

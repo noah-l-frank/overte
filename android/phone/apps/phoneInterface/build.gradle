@@ -12,6 +12,14 @@ android {
     ndkVersion '27.3.13750724'
 }
 
+// Dedicated Phone feature E2E opt-in; ordinary variants remain disabled.
+// BEGIN PHONE_FEATURE_E2E_PROPERTY
+def phoneFeatureTests = providers.gradleProperty('overteFeatureTests').getOrElse('OFF')
+if (!(phoneFeatureTests in ['ON', 'OFF'])) {
+    throw new GradleException('overteFeatureTests must be exactly ON or OFF')
+}
+// END PHONE_FEATURE_E2E_PROPERTY
+
 def legacyConanDir = file('../../../common/conan/pico4-debug')
 def fdroidSourceOnlyConanPath = System.getenv('OVERTE_FDROID_CONAN_DIR')
 def fdroidSourceOnlyConanDir = fdroidSourceOnlyConanPath == null
@@ -24,6 +32,7 @@ def phoneEmulatorConanDir = file('../../../common/conan/phone-emulator-x86_64-de
 def phoneEmulatorReadySentinel = new File(phoneEmulatorConanDir,
     '.phone-emulator-dependencies.ready')
 def isPhoneEmulatorBuild = System.getenv('PHONE_EMULATOR_BUILD') == '1'
+def phoneVoiceTests = providers.gradleProperty('overteVoiceTests').orNull == 'true'
 def phoneTargetAbi = isPhoneEmulatorBuild ? 'x86_64' : 'arm64-v8a'
 def qtAbiSuffix = isPhoneEmulatorBuild ? 'x86_64' : 'arm64-v8a'
 def phone16kReadySentinel = new File(phoneNonQtConanDir,
@@ -247,7 +256,9 @@ tasks.register('preparePhoneQtRuntime', Sync) {
     from(new File(qtPackageDir, 'plugins/bearer')) {
         include "libplugins_bearer_qandroidbearer_${qtAbiSuffix}.so"
     }
+    // Native Snapshot review uses AnimatedImage for the captured GIF preview.
     from(new File(qtPackageDir, 'plugins/imageformats')) {
+        include "libplugins_imageformats_qgif_${qtAbiSuffix}.so"
         include "libplugins_imageformats_qjpeg_${qtAbiSuffix}.so"
         include "libplugins_imageformats_qsvg_${qtAbiSuffix}.so"
     }
@@ -359,7 +370,7 @@ android {
     buildTypes {
         debug {
             externalNativeBuild.cmake.arguments '-DOVERTE_E2E_VOICE_TESTS=' +
-                (providers.gradleProperty('overteVoiceTests').orNull == 'true' ? 'ON' : 'OFF')
+                (phoneVoiceTests ? 'ON' : 'OFF')
             enableUnitTestCoverage true
             enableAndroidTestCoverage true
             buildConfigField 'String', 'BACKTRACE_URL', '""'
@@ -428,9 +439,32 @@ android {
         def e2eProbeAsset = file('../../../../tests/device/probe/overte_e2e_probe.js')
         def e2eSceneAsset = file('../../../../tests/device/fixture/scene.json')
         def e2eEntityScriptAsset = file('../../../../tests/device/fixture/scripted_interactable.js')
-        def nativeResourcesRcc = fileTree(new File(projectDir, '.cxx')) {
-            include '**/android/phone/apps/phoneInterface/libraries/interface/resources.rcc'
+        // A checkout can hold multiple .cxx builds. Only the matching native
+        // configuration may supply this variant's immutable Qt resources.
+        def nativeRoot = file('.cxx')
+        def nativeMode = variant.buildType.debuggable ? 'Debug' : 'RelWithDebInfo'
+        def instrumentedVariant = variant.buildType.name == 'debug'
+        def featureMode = instrumentedVariant ? phoneFeatureTests : 'OFF'
+        def voiceMode = instrumentedVariant && phoneVoiceTests ? 'ON' : 'OFF'
+        // BEGIN PHONE_FEATURE_E2E_RESOURCES
+        def matchesNativeResources = { File bundle ->
+            def relative = nativeRoot.toPath().relativize(bundle.toPath())
+            if (relative.nameCount < 4 || relative.getName(0).toString() != nativeMode ||
+                    relative.getName(2).toString() != phoneTargetAbi) {
+                return false
+            }
+            def cache = nativeRoot.toPath().resolve(relative.subpath(0, 3)).resolve('CMakeCache.txt').toFile()
+            if (!cache.isFile()) {
+                return false
+            }
+            def options = cache.readLines('UTF-8')
+            return options.contains("OVERTE_E2E_FEATURE_TESTS:BOOL=${featureMode}".toString()) &&
+                    options.contains("OVERTE_E2E_VOICE_TESTS:BOOL=${voiceMode}".toString())
         }
+        // END PHONE_FEATURE_E2E_RESOURCES
+        def nativeResourcesRcc = fileTree(nativeRoot) {
+            include '*/*/*/android/phone/apps/phoneInterface/libraries/interface/resources.rcc'
+        }.filter(matchesNativeResources)
         variant.externalNativeBuildTasks.each { task ->
             variant.mergeResources.dependsOn(task)
             variant.mergeAssets.dependsOn(task)
@@ -448,10 +482,7 @@ android {
         variant.mergeAssets.doLast {
             def mergedAssetsDir = outputDir.get().asFile
             def assetList = new LinkedList<String>()
-            def generatedResourcesRcc = nativeResourcesRcc.files.max { it.lastModified() }
-            if (generatedResourcesRcc == null) {
-                throw new GradleException('The native build did not generate resources.rcc')
-            }
+            def generatedResourcesRcc = nativeResourcesRcc.singleFile
             copy {
                 from new File(projectDir, '../../../../interface/compiledResources')
                 from generatedResourcesRcc
@@ -699,7 +730,9 @@ def preparePhoneQtAndroidJar = tasks.register('preparePhoneQtAndroidJar', Jar) {
     def phoneQtJavaOverrides = [
         'org/qtproject/qt5/android/QtLayout.class',
         'org/qtproject/qt5/android/QtLayout$LayoutParams.class',
-        'org/qtproject/qt5/android/QtEditText.class'
+        'org/qtproject/qt5/android/QtEditText.class',
+        'org/qtproject/qt5/android/CursorHandle.class',
+        'org/qtproject/qt5/android/CursorView.class'
     ]
     inputs.property 'phoneQtJavaOverrides', phoneQtJavaOverrides
     archiveFileName = 'QtAndroid-phone.jar'
@@ -765,6 +798,22 @@ tasks.configureEach { task ->
         }
     }
 }
+
+// Apply after initWith has copied variant arguments. Force one authoritative
+// value even when a previous/inherited configuration supplied a typed flag.
+// BEGIN PHONE_FEATURE_E2E_FINALIZE
+androidComponents.finalizeDsl { androidDsl ->
+    androidDsl.buildTypes.each { buildType ->
+        def arguments = buildType.externalNativeBuild.cmake.arguments
+        arguments.removeAll { argument ->
+            argument == '-DOVERTE_E2E_FEATURE_TESTS' ||
+                argument ==~ /-DOVERTE_E2E_FEATURE_TESTS(?::[^=]+)?=.*/
+        }
+        def mode = buildType.name == 'debug' ? phoneFeatureTests : 'OFF'
+        arguments.add('-DOVERTE_E2E_FEATURE_TESTS=' + mode)
+    }
+}
+// END PHONE_FEATURE_E2E_FINALIZE
 
 // Use the Android parent's runtime and pinned WebKit dependency.
 ext.overteEmbeddedWebRoot = file('../../../common/web')

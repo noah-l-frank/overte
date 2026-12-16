@@ -32,6 +32,10 @@
 class QFile;
 class QTemporaryFile;
 class SnapshotUploader;
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+namespace overte::e2e { class PhoneSnapshotHistory; class PhoneSnapshotScriptHistory; class PhoneSnapshotSettingsLease; }
+#endif
+class SecondaryCameraJobConfig;
 
 class SnapshotMetaData {
 public:
@@ -78,6 +82,11 @@ public:
     void uploadSnapshot(const QString& filename, const QUrl& href = QUrl(""));
     SnapshotCapture beginCapture(const QString& requestId);
     void captureStatus(const SnapshotCapture&, const QString& phase, const QString& path = {}, const QString& error = {});
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+    QVariantMap featureSnapshotObservation();
+    QVariantMap featureSnapshotSettings(const QVariantMap& command,bool closed);
+    Q_INVOKABLE void featureCaptureEvent(const QString& kind,const QString& id,const QString& mode,int revision);
+#endif
 
 signals:
     /*@jsdoc
@@ -247,11 +256,17 @@ private:
     static QImage convertToEquirectangular(std::array<QImage, 6> images, SnapshotCapture capture);
     void complete360(const QImage&, const QString&, bool, const SnapshotCapture&);
     SnapshotCapture _capture360;
+    QPointer<SecondaryCameraJobConfig> _secondaryCamera360;
     QMutex _captureMutex;
     QHash<QString, SnapshotCapture> _captures;
     QHash<QString, QPointer<SnapshotUploader>> _uploads;
     bool _uploadContextConnected { false };
     void cancelUploads();
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+    std::shared_ptr<overte::e2e::PhoneSnapshotHistory> _featureSnapshotHistory;
+    std::shared_ptr<overte::e2e::PhoneSnapshotScriptHistory> _featureSnapshotScriptHistory;
+    QHash<QString,std::shared_ptr<overte::e2e::PhoneSnapshotSettingsLease>> _featureSnapshotSettingsScopes;
+#endif
 };
 
 #endif // hifi_Snapshot_h

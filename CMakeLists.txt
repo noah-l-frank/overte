@@ -58,6 +58,13 @@ endif()
 
 
 project(overte)
+option(OVERTE_E2E_FEATURE_TESTS "Enable feature E2E instrumentation in dedicated test builds" OFF)
+if(OVERTE_E2E_FEATURE_TESTS AND (CMAKE_CONFIGURATION_TYPES OR NOT CMAKE_BUILD_TYPE STREQUAL "Debug"))
+    message(FATAL_ERROR "Feature E2E instrumentation requires a dedicated Debug build")
+endif()
+if(OVERTE_E2E_FEATURE_TESTS)
+    add_compile_definitions(OVERTE_E2E_FEATURE_TESTS)
+endif()
 option(OVERTE_E2E_VOICE_TESTS "Enable synthetic voice E2E hooks in dedicated test builds" OFF)
 if(OVERTE_E2E_VOICE_TESTS)
     add_compile_definitions(OVERTE_E2E_VOICE_TESTS)

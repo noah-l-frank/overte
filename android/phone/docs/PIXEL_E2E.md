@@ -1,27 +1,22 @@
 # Pixel 6a physical E2E qualification
 
-The permanent local Jenkins job is `overte-pixel6a`. It serializes device access,
-checks the installed APK bytes against the candidate receipt, binds the native
-and host implementations to their source hashes, and owns the controlled scene,
-domain and PC voice peer for the duration of a run. Private target configuration
-supplies wireless device discovery and Appium access.
+The Proxmox Jenkins job `overte-pixel6a` serializes access to the device.
+Before a live run, inspect the job and agent, then match the installed APK to
+the intended build receipt and verify the host and native source identities.
 
-## Full run and ordering
+## Plan a run
 
 ```bash
-overte-jenkins build overte-pixel6a -p RUN_MODE=full-e2e -s -v
+overte-jenkins build overte-pixel6a -p EXECUTION=plan -p TEST_SCOPE=readiness \
+  -p FEATURE_AREA=world-navigation -p TEST_CASE=domain-enter -p FAILURE_POLICY=debug-hold -s -v
 ```
 
-The full run covers all 35 catalog modules, with a fresh launch precondition for
-each transport route. The deployment orders previously failed modules first,
-then new or repaired modules, then unqualified coverage, then previously passing
-coverage. The actual order and previous results are recorded per build. Routes
-retain their launch prerequisites, and domain-entry checks precede voice checks
-that use the same owned fixture.
-
-This is not a fail-fast reduction of coverage: the remaining routes run after an
-early failure so the complete result remains reviewable. A failed, errored,
-skipped or unbound module cannot qualify the full catalog.
+A plan only validates the selection. After confirming the candidate binding,
+use `EXECUTION=live` for device execution. Start with readiness, then select
+`single-test` for a specific check. The `baseline` scope covers 35 modules.
+The [feature job](../../../tests/device/jenkins/PHONE_FEATURE_JOB.md) describes
+the separate feature scopes. A live failure holds the device for debugging.
+Review the first failure before scheduling another run.
 
 ## Required Phone bindings
 
@@ -40,7 +35,8 @@ skipped or unbound module cannot qualify the full catalog.
   acoustics.
 
 The additional native hooks and embedded controlled assets require the dedicated
-debug E2E build with `OVERTE_E2E_VOICE_TESTS=ON` and an explicit test launch.
+debug E2E build and an explicit test launch. Use `-PoverteFeatureTests=ON`
+for feature hooks and `-PoverteVoiceTests=true` for voice hooks.
 The debug launcher clears stale observations and binds the fixed entity script
 to its embedded `qrc:` URL. Native bindings must match the installed candidate;
 host success alone does not establish physical-device success.

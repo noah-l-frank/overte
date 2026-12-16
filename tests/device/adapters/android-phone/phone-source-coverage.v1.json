@@ -1,0 +1,1794 @@
+{
+  "schemaVersion": 1,
+  "documentKind": "android-phone-source-coverage",
+  "assessedRevision": "7be78768fa023ea88eada5ddfabd1189ff9d665f",
+  "assessedDate": "2026-10-23",
+  "scope": {
+    "platform": "android-phone",
+    "entrypoint": "tests/device/adapters/android-phone/appium.json",
+    "commonContractVersion": 18,
+    "pico": "unknown-separate-session",
+    "ios": "unknown-separate-session",
+    "deviceAcceptance": "untested",
+    "fullAndroidBuild": "unverified",
+    "qualification": "Inspected source wiring and recorded source/host composition evidence, including both complete Snapshot common backend host modules on the exact assessed implementation. Explicit target seams and partial native compiler limits remain. No new acceptance gate, complete Android build or device result."
+  },
+  "interpretation": {
+    "sourceImplemented": "Public facade and full catalog composition are separate; a green synthetic private facade does not close a missing mandatory foundation.",
+    "hostVerified": "Reported targeted host verification with explicit synthetic OS/native/render/peer producers; available evidence paths were inspected, not rerun by this documentation audit.",
+    "nativePartial": "Only the named prepared component checks are reported. Source-only rows have no area-level native instrumentation compile claim. No complete Android client build is qualified.",
+    "defaults": "Every available complete feature flag defaults to zero. Configuration is private/candidate/session-bound; missing mandatory capabilities remain red in the existing common gate.",
+    "staleHandoffs": "Some historical handoffs name v17 or earlier observer versions. Current source imports common VERSION=18; script_observer.py closed grammar is v8 with historical 2-7 separately retained.",
+    "updates": "Integration owner must reassess affected rows against a new exact revision after pending source joins. This matrix does not change global counts, pins, coverage inventories or platform acceptance."
+  },
+  "sharedEvidence": [
+    {
+      "path": "tests/device/catalog.json"
+    },
+    {
+      "path": "tests/device/feature_journeys/scenarios.py",
+      "symbol": "FOUNDATIONS =",
+      "line": 474
+    },
+    {
+      "path": "tests/device/modules/feature_capability_gate.py"
+    },
+    {
+      "path": "tests/device/modules/feature_journey.py"
+    },
+    {
+      "path": "tests/device/feature_journeys/session.py"
+    },
+    {
+      "path": "tests/device/adapters/android-phone/overte_phone_feature_dispatch.py"
+    },
+    {
+      "path": "tests/device/adapters/android-phone/script_observer.py",
+      "symbol": "VERSION=8",
+      "line": 32
+    }
+  ],
+  "sharedBaseline": {
+    "module": "launch-smoke",
+    "modulePath": "tests/device/modules/launch_smoke.py",
+    "requiredCapabilities": [
+      "app.foreground",
+      "app.launch",
+      "app.process"
+    ]
+  },
+  "foundationDefinitions": [
+    {
+      "id": "asset-load",
+      "modulePath": "tests/device/modules/asset_load.py",
+      "requiredCapabilities": [
+        "app.foreground",
+        "app.process",
+        "asset.load",
+        "probe.snapshot"
+      ]
+    },
+    {
+      "id": "audio-controls",
+      "modulePath": "tests/device/modules/audio_controls.py",
+      "requiredCapabilities": [
+        "app.foreground",
+        "app.process",
+        "audio.mute",
+        "probe.snapshot"
+      ]
+    },
+    {
+      "id": "collision",
+      "modulePath": "tests/device/modules/collision.py",
+      "requiredCapabilities": [
+        "input.move",
+        "probe.snapshot",
+        "scene.load"
+      ]
+    },
+    {
+      "id": "create-management",
+      "modulePath": "tests/device/modules/create_management.py",
+      "requiredCapabilities": [
+        "app.foreground",
+        "app.process",
+        "create.cube",
+        "create.delete",
+        "create.import",
+        "create.redo",
+        "create.reference.close",
+        "create.reference.open",
+        "create.undo",
+        "create.update",
+        "probe.snapshot",
+        "scene.load"
+      ]
+    },
+    {
+      "id": "domain-enter",
+      "modulePath": "tests/device/modules/domain_enter.py",
+      "requiredCapabilities": [
+        "app.foreground",
+        "app.process",
+        "navigation.enter-domain",
+        "probe.snapshot"
+      ]
+    },
+    {
+      "id": "domain-roundtrip",
+      "modulePath": "tests/device/modules/domain_roundtrip.py",
+      "requiredCapabilities": [
+        "app.foreground",
+        "app.process",
+        "navigation.enter-domain",
+        "probe.snapshot",
+        "scene.load"
+      ]
+    },
+    {
+      "id": "entity-sync",
+      "modulePath": "tests/device/modules/entity_sync.py",
+      "requiredCapabilities": [
+        "app.foreground",
+        "app.process",
+        "collaboration.edit",
+        "collaboration.snapshot",
+        "navigation.enter-domain",
+        "probe.snapshot"
+      ]
+    },
+    {
+      "id": "fly",
+      "modulePath": "tests/device/modules/fly.py",
+      "requiredCapabilities": [
+        "app.process",
+        "input.fly",
+        "probe.snapshot",
+        "scene.load"
+      ]
+    },
+    {
+      "id": "input-neutral",
+      "modulePath": "tests/device/modules/input_neutral.py",
+      "requiredCapabilities": [
+        "probe.snapshot",
+        "scene.load"
+      ]
+    },
+    {
+      "id": "jump",
+      "modulePath": "tests/device/modules/jump.py",
+      "requiredCapabilities": [
+        "app.process",
+        "input.jump",
+        "probe.snapshot",
+        "scene.load"
+      ]
+    },
+    {
+      "id": "lifecycle-under-load",
+      "modulePath": "tests/device/modules/lifecycle_under_load.py",
+      "requiredCapabilities": [
+        "app.foreground",
+        "app.launch",
+        "app.process",
+        "lifecycle.background",
+        "probe.snapshot",
+        "scene.load",
+        "tablet.close",
+        "tablet.open"
+      ]
+    },
+    {
+      "id": "look",
+      "modulePath": "tests/device/modules/look.py",
+      "requiredCapabilities": [
+        "input.look",
+        "probe.snapshot",
+        "scene.load"
+      ]
+    },
+    {
+      "id": "move",
+      "modulePath": "tests/device/modules/move.py",
+      "requiredCapabilities": [
+        "input.move",
+        "probe.snapshot",
+        "scene.load"
+      ]
+    },
+    {
+      "id": "multi-user",
+      "modulePath": "tests/device/modules/multi_user.py",
+      "requiredCapabilities": [
+        "app.foreground",
+        "app.process",
+        "navigation.enter-domain",
+        "probe.snapshot",
+        "scene.load"
+      ]
+    },
+    {
+      "id": "permission-recovery",
+      "modulePath": "tests/device/modules/permission_recovery.py",
+      "requiredCapabilities": [
+        "app.foreground",
+        "app.process",
+        "permission.set",
+        "permission.snapshot"
+      ]
+    },
+    {
+      "id": "places-navigation",
+      "modulePath": "tests/device/modules/places_navigation.py",
+      "requiredCapabilities": [
+        "app.foreground",
+        "app.process",
+        "places.back",
+        "places.close",
+        "places.forward",
+        "places.goto",
+        "places.open",
+        "probe.snapshot",
+        "scene.load"
+      ]
+    },
+    {
+      "id": "render-health",
+      "modulePath": "tests/device/modules/render_health.py",
+      "requiredCapabilities": [
+        "app.foreground",
+        "app.process",
+        "probe.snapshot",
+        "render.snapshot",
+        "scene.load"
+      ]
+    },
+    {
+      "id": "scene-reload",
+      "modulePath": "tests/device/modules/scene_reload.py",
+      "requiredCapabilities": [
+        "probe.snapshot",
+        "scene.load",
+        "scene.reload"
+      ]
+    },
+    {
+      "id": "scripted-entity",
+      "modulePath": "tests/device/modules/scripted_entity.py",
+      "requiredCapabilities": [
+        "app.foreground",
+        "app.process",
+        "input.primary",
+        "probe.snapshot",
+        "scene.load"
+      ]
+    },
+    {
+      "id": "scripts-management",
+      "modulePath": "tests/device/modules/scripts_management.py",
+      "requiredCapabilities": [
+        "app.foreground",
+        "app.process",
+        "scripts.load-url",
+        "scripts.manager.close",
+        "scripts.manager.open",
+        "scripts.restart",
+        "scripts.stop"
+      ]
+    },
+    {
+      "id": "snapshot-output-parity",
+      "modulePath": "tests/device/modules/snapshot_capture.py",
+      "requiredCapabilities": [
+        "app.foreground",
+        "app.process",
+        "probe.snapshot",
+        "scene.load",
+        "snapshot.capture",
+        "snapshot.close",
+        "snapshot.files",
+        "snapshot.open"
+      ]
+    },
+    {
+      "id": "sound-playback",
+      "modulePath": "tests/device/modules/sound_playback.py",
+      "requiredCapabilities": [
+        "app.process",
+        "probe.snapshot",
+        "sound.play"
+      ]
+    },
+    {
+      "id": "tablet",
+      "modulePath": "tests/device/modules/tablet.py",
+      "requiredCapabilities": [
+        "probe.snapshot",
+        "scene.load",
+        "tablet.close",
+        "tablet.open"
+      ]
+    },
+    {
+      "id": "tablet-input-isolation",
+      "modulePath": "tests/device/modules/tablet_input_isolation.py",
+      "requiredCapabilities": [
+        "input.move",
+        "probe.snapshot",
+        "scene.load",
+        "tablet.close",
+        "tablet.open"
+      ]
+    },
+    {
+      "id": "tablet-web-video",
+      "modulePath": "tests/device/modules/web_video_parity.py",
+      "requiredCapabilities": [
+        "app.foreground",
+        "app.process",
+        "artifact.screenshot",
+        "web.reference.close",
+        "web.reference.open",
+        "web.reference.pause",
+        "web.reference.play",
+        "web.reference.seek"
+      ]
+    },
+    {
+      "id": "text-input",
+      "modulePath": "tests/device/modules/text_input.py",
+      "requiredCapabilities": [
+        "app.foreground",
+        "app.process",
+        "probe.snapshot",
+        "text.dismiss",
+        "text.focus",
+        "text.snapshot",
+        "text.type"
+      ]
+    },
+    {
+      "id": "voice-roundtrip",
+      "modulePath": "tests/device/modules/voice_roundtrip.py",
+      "requiredCapabilities": [
+        "app.foreground",
+        "app.process",
+        "probe.snapshot",
+        "voice.exchange"
+      ]
+    },
+    {
+      "id": "world-interaction",
+      "modulePath": "tests/device/modules/world_interaction.py",
+      "requiredCapabilities": [
+        "app.foreground",
+        "app.process",
+        "input.primary",
+        "probe.snapshot",
+        "scene.load"
+      ]
+    },
+    {
+      "id": "world-web-video",
+      "modulePath": "tests/device/modules/web_video_parity.py",
+      "requiredCapabilities": [
+        "app.foreground",
+        "app.process",
+        "artifact.screenshot",
+        "web.reference.close",
+        "web.reference.open",
+        "web.reference.pause",
+        "web.reference.play",
+        "web.reference.seek"
+      ]
+    }
+  ],
+  "knownGaps": [
+    {
+      "id": "create-appium-collaboration",
+      "area": "create",
+      "status": "source-join-resolved",
+      "finding": "The guarded opt-in Phone Appium collaboration dispatch now runs the unchanged entity-sync module, actual domain actor/probe source and mandatory Create gate from a serverless initial world. Original actor/native effects are required; one-send intent survives lost returns. No device acceptance is claimed.",
+      "evidence": [
+        {
+          "path": "tests/device/adapters/android-phone/overte_phone_collaboration.py"
+        },
+        {
+          "path": "android/phone/tests/device/test_create_collaboration_foundation.py"
+        },
+        {
+          "path": "tests/device/adapters/android-phone/CREATE_COLLABORATION_FOUNDATION.md"
+        }
+      ],
+      "resolutionCommit": "b7304d01cd"
+    },
+    {
+      "id": "navigation-scene-profile-conflict",
+      "area": "world-navigation",
+      "status": "source-join-resolved",
+      "finding": "Exact HTTP scene/profile/ENV and independent provider admission now joins the unchanged domain-roundtrip, places-navigation, feature prepare and mandatory gate through ordinary existing UI. Replaced SDK context or lost returns cannot be silently repaired or replayed.",
+      "evidence": [
+        {
+          "path": "tests/device/adapters/android-phone/overte_phone_navigation_scene.py"
+        },
+        {
+          "path": "android/phone/tests/device/test_navigation_foundations.py"
+        },
+        {
+          "path": "android/phone/tests/device/test_navigation_scene.py"
+        }
+      ],
+      "resolutionCommit": "ae3f354463"
+    },
+    {
+      "id": "snapshot-public-composition-pending",
+      "area": "snapshots",
+      "status": "source-host-composition-resolved",
+      "finding": "Both mandatory complete unchanged Snapshot common v18 host backend modules passed on the recorded same-source implementation with actual independent Actor and full per-feature closure. Every original input/source/file/provider/quiet/Actor-exit/finalization obligation remains mandatory. Old witnesses, ACKs, expected facts, missing capabilities and later fresh rows do not erase failures. These are scoped host/source results; full Android APK compilation and all physical device acceptance remain unverified.",
+      "evidence": [
+        {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py"
+        },
+        {
+          "path": "tests/device/adapters/android-phone/script_observer.py"
+        },
+        {
+          "path": "tests/device/adapters/android-phone/SNAPSHOT_FEATURE.md"
+        },
+        {
+          "path": "tests/device/adapters/android-phone/overte_phone_snapshots_constructor_history.py"
+        },
+        {
+          "path": "tests/device/adapters/android-phone/overte_phone_snapshots_actor.py"
+        },
+        {
+          "path": "tests/device/adapters/android-phone/overte_phone_snapshots_actor_history.py"
+        },
+        {
+          "path": "android/phone/tests/device/test_snapshot_documents_journey_boundary.py"
+        },
+        {
+          "path": "android/phone/tests/device/test_snapshots_actor_history.py"
+        },
+        {
+          "path": "android/phone/tests/device/test_snapshots_input_replay_guard.py"
+        },
+        {
+          "path": "android/phone/tests/device/test_snapshots_locked_slot_rebuild.py"
+        },
+        {
+          "path": "android/phone/tests/device/test_snapshots_cleanup_constructor_scope.py"
+        }
+      ],
+      "sourcePacket": "603e30c4d9",
+      "wiringPacket": "72a555788c",
+      "resolutionImplementationRevision": "7be78768fa023ea88eada5ddfabd1189ff9d665f"
+    }
+  ],
+  "rows": [
+    {
+      "area": "world-navigation",
+      "suite": "feature-world-navigation",
+      "commonContractVersion": 18,
+      "domainPrerequisite": false,
+      "sourceImplemented": {
+        "publicFacade": true,
+        "completeCatalogComposition": true
+      },
+      "hostVerified": {
+        "publicFacadeReported": true,
+        "componentChecksReported": true,
+        "wholeCatalogSuiteRun": "not-claimed-by-this-audit"
+      },
+      "nativePartial": {
+        "status": "component-checks-reported",
+        "fullAndroidUnverified": true,
+        "deviceUntested": true
+      },
+      "publicTriple": {
+        "required": [
+          "feature.world-navigation.act",
+          "feature.world-navigation.observe",
+          "feature.world-navigation.cleanup"
+        ],
+        "declared": [
+          "feature.world-navigation.act",
+          "feature.world-navigation.observe",
+          "feature.world-navigation.cleanup"
+        ],
+        "defaultOffFlag": "OVERTE_PHONE_FEATURE_WORLD_NAVIGATION",
+        "declaration": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "NAVIGATION_FEATURE_OPERATIONS=",
+          "line": 119
+        },
+        "dispatch": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "if operation in NAVIGATION_FEATURE_OPERATIONS:",
+          "line": 3038
+        },
+        "facade": {
+          "path": "tests/device/adapters/android-phone/overte_phone_navigation_feature.py"
+        },
+        "observer": {
+          "path": "tests/device/adapters/android-phone/script_observer.py",
+          "currentConfigurationVersion": 8,
+          "supported": true
+        }
+      },
+      "prerequisites": [
+        "OVERTE_PHONE_NAVIGATION_IMAGE_POLICY",
+        "controls.normalNavigation (phone-native-v1 HTTP scene)",
+        "controls.look/move/jump",
+        "OVERTE_ANDROID_E2E_FLYING=1",
+        "AccountManager endpoint/protocol/sourceRevision matching independent provider"
+      ],
+      "foundationModules": [
+        "domain-enter",
+        "domain-roundtrip",
+        "places-navigation",
+        "look",
+        "move",
+        "input-neutral",
+        "collision",
+        "jump",
+        "fly",
+        "scene-reload"
+      ],
+      "completeSuiteRequiredCapabilities": [
+        "app.foreground",
+        "app.launch",
+        "app.process",
+        "feature.world-navigation.act",
+        "feature.world-navigation.cleanup",
+        "feature.world-navigation.observe",
+        "input.fly",
+        "input.jump",
+        "input.look",
+        "input.move",
+        "navigation.enter-domain",
+        "places.back",
+        "places.close",
+        "places.forward",
+        "places.goto",
+        "places.open",
+        "probe.snapshot",
+        "scene.load",
+        "scene.reload"
+      ],
+      "originalEvidence": "Original Places model/directory HTTP, bookmark backing bytes, normal Go To/history, native error replies, independent render/view and actor.",
+      "hostTestPaths": [
+        "android/phone/tests/device/test_navigation_feature.py",
+        "android/phone/tests/device/test_navigation_foundations.py",
+        "android/phone/tests/device/test_navigation_scene.py"
+      ],
+      "nativeCheckPaths": [
+        "android/phone/tests/phone-navigation-native-test.py"
+      ],
+      "handoffPaths": [
+        "tests/device/adapters/android-phone/WORLD_NAVIGATION_FEATURE.md"
+      ],
+      "gapIds": []
+    },
+    {
+      "area": "authentication",
+      "suite": "feature-authentication",
+      "commonContractVersion": 18,
+      "domainPrerequisite": false,
+      "sourceImplemented": {
+        "publicFacade": true,
+        "completeCatalogComposition": true
+      },
+      "hostVerified": {
+        "publicFacadeReported": true,
+        "componentChecksReported": true,
+        "wholeCatalogSuiteRun": "not-claimed-by-this-audit"
+      },
+      "nativePartial": {
+        "status": "source-only-area-instrumentation-uncompiled",
+        "fullAndroidUnverified": true,
+        "deviceUntested": true
+      },
+      "publicTriple": {
+        "required": [
+          "feature.authentication.act",
+          "feature.authentication.observe",
+          "feature.authentication.cleanup"
+        ],
+        "declared": [
+          "feature.authentication.act",
+          "feature.authentication.observe",
+          "feature.authentication.cleanup"
+        ],
+        "defaultOffFlag": "OVERTE_PHONE_FEATURE_AUTHENTICATION",
+        "declaration": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "AUTHENTICATION_FEATURE_OPERATIONS=",
+          "line": 109
+        },
+        "dispatch": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "if operation in AUTHENTICATION_FEATURE_OPERATIONS:",
+          "line": 3057
+        },
+        "facade": {
+          "path": "tests/device/adapters/android-phone/overte_phone_authentication_feature.py"
+        },
+        "observer": {
+          "path": "tests/device/adapters/android-phone/script_observer.py",
+          "currentConfigurationVersion": 8,
+          "supported": true
+        }
+      },
+      "prerequisites": [
+        "OVERTE_PHONE_ACCOUNT_FIXTURE=1",
+        "controlled trusted HTTPS account provider",
+        "appium:autoLaunch=false"
+      ],
+      "foundationModules": [],
+      "completeSuiteRequiredCapabilities": [
+        "app.foreground",
+        "app.launch",
+        "app.process",
+        "feature.authentication.act",
+        "feature.authentication.cleanup",
+        "feature.authentication.observe",
+        "probe.snapshot",
+        "scene.load"
+      ],
+      "originalEvidence": "Normal login/logout, original AccountManager request/reply and authority histories, delayed retired consumer, protected probe and independent actor.",
+      "hostTestPaths": [
+        "android/phone/tests/device/test_authentication_feature.py",
+        "android/phone/tests/device/test_authentication_causality.py"
+      ],
+      "nativeCheckPaths": [],
+      "handoffPaths": [
+        "tests/device/adapters/android-phone/AUTHENTICATION_FEATURE.md"
+      ],
+      "gapIds": []
+    },
+    {
+      "area": "avatar-people",
+      "suite": "feature-avatar-people",
+      "commonContractVersion": 18,
+      "domainPrerequisite": true,
+      "sourceImplemented": {
+        "publicFacade": true,
+        "completeCatalogComposition": true
+      },
+      "hostVerified": {
+        "publicFacadeReported": true,
+        "componentChecksReported": true,
+        "wholeCatalogSuiteRun": "not-claimed-by-this-audit"
+      },
+      "nativePartial": {
+        "status": "component-checks-reported",
+        "fullAndroidUnverified": true,
+        "deviceUntested": true
+      },
+      "publicTriple": {
+        "required": [
+          "feature.avatar-people.act",
+          "feature.avatar-people.observe",
+          "feature.avatar-people.cleanup"
+        ],
+        "declared": [
+          "feature.avatar-people.act",
+          "feature.avatar-people.observe",
+          "feature.avatar-people.cleanup"
+        ],
+        "defaultOffFlag": "OVERTE_PHONE_FEATURE_AVATAR_PEOPLE",
+        "declaration": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "AVATAR_PEOPLE_FEATURE_OPERATIONS=",
+          "line": 121
+        },
+        "dispatch": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "if operation in AVATAR_PEOPLE_FEATURE_OPERATIONS:",
+          "line": 3029
+        },
+        "facade": {
+          "path": "tests/device/adapters/android-phone/overte_phone_avatar_people_feature.py"
+        },
+        "observer": {
+          "path": "tests/device/adapters/android-phone/script_observer.py",
+          "currentConfigurationVersion": 8,
+          "supported": true
+        }
+      },
+      "prerequisites": [
+        "OVERTE_PHONE_ACCOUNT_FIXTURE=1",
+        "OVERTE_PHONE_AVATAR_PEOPLE_IMAGE_POLICY",
+        "separate peerTarget and peer image policy",
+        "controlled domain/mutual consent provider"
+      ],
+      "foundationModules": [
+        "multi-user"
+      ],
+      "completeSuiteRequiredCapabilities": [
+        "app.foreground",
+        "app.launch",
+        "app.process",
+        "feature.avatar-people.act",
+        "feature.avatar-people.cleanup",
+        "feature.avatar-people.observe",
+        "navigation.enter-domain",
+        "probe.snapshot",
+        "scene.load"
+      ],
+      "originalEvidence": "Original avatar URL/load/geometry/draws and configuration, bookmark/wearable ownership, original account/relationship replies and second Phone consent.",
+      "hostTestPaths": [
+        "android/phone/tests/device/test_avatar_people_feature.py",
+        "android/phone/tests/device/test_avatar_people_pixels.py"
+      ],
+      "nativeCheckPaths": [
+        "android/phone/tests/phone-avatar-people-native-test.py",
+        "android/phone/tests/phone-avatar-source-native-test.py"
+      ],
+      "handoffPaths": [
+        "tests/device/adapters/android-phone/AVATAR_PEOPLE.md"
+      ],
+      "gapIds": []
+    },
+    {
+      "area": "create",
+      "suite": "feature-create",
+      "commonContractVersion": 18,
+      "domainPrerequisite": true,
+      "sourceImplemented": {
+        "publicFacade": true,
+        "completeCatalogComposition": true
+      },
+      "hostVerified": {
+        "publicFacadeReported": true,
+        "componentChecksReported": true,
+        "wholeCatalogSuiteRun": "not-claimed-by-this-audit"
+      },
+      "nativePartial": {
+        "status": "component-checks-reported",
+        "fullAndroidUnverified": true,
+        "deviceUntested": true
+      },
+      "publicTriple": {
+        "required": [
+          "feature.create.act",
+          "feature.create.observe",
+          "feature.create.cleanup"
+        ],
+        "declared": [
+          "feature.create.act",
+          "feature.create.observe",
+          "feature.create.cleanup"
+        ],
+        "defaultOffFlag": "OVERTE_PHONE_FEATURE_CREATE",
+        "declaration": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "CREATE_FEATURE_OPERATIONS=",
+          "line": 111
+        },
+        "dispatch": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "if operation in CREATE_FEATURE_OPERATIONS:",
+          "line": 3098
+        },
+        "facade": {
+          "path": "tests/device/adapters/android-phone/overte_phone_create_feature.py"
+        },
+        "observer": {
+          "path": "tests/device/adapters/android-phone/script_observer.py",
+          "currentConfigurationVersion": 8,
+          "supported": true
+        }
+      },
+      "prerequisites": [
+        "OVERTE_PHONE_CREATE_CONFIGURATION",
+        "OVERTE_PHONE_NORMAL_CREATE=1 (create-management foundation)",
+        "controls.primary (world-interaction foundation)",
+        "controlled domain permission provider",
+        "OVERTE_ANDROID_E2E_COLLABORATION=1 with exact private loopback broker URLs and existing controlled domain environment"
+      ],
+      "foundationModules": [
+        "create-management",
+        "entity-sync",
+        "world-interaction"
+      ],
+      "completeSuiteRequiredCapabilities": [
+        "app.foreground",
+        "app.launch",
+        "app.process",
+        "collaboration.edit",
+        "collaboration.snapshot",
+        "create.cube",
+        "create.delete",
+        "create.import",
+        "create.redo",
+        "create.reference.close",
+        "create.reference.open",
+        "create.undo",
+        "create.update",
+        "feature.create.act",
+        "feature.create.cleanup",
+        "feature.create.observe",
+        "input.primary",
+        "navigation.enter-domain",
+        "probe.snapshot",
+        "scene.load"
+      ],
+      "originalEvidence": "Normal Create/file dialogs, independently acquired native model/texture/voxel/export files and permission effects, original images and actor.",
+      "hostTestPaths": [
+        "android/phone/tests/device/test_create_feature.py",
+        "android/phone/tests/device/test_create_registration.py",
+        "android/phone/tests/device/test_create_collaboration_foundation.py"
+      ],
+      "nativeCheckPaths": [
+        "android/phone/tests/device/test_create_native_ui.py",
+        "android/phone/tests/device/test_create_native_measurements.py",
+        "android/phone/tests/device/test_create_files.py"
+      ],
+      "handoffPaths": [
+        "tests/device/adapters/android-phone/CREATE_FEATURE.md",
+        "tests/device/adapters/android-phone/CREATE_COLLABORATION_FOUNDATION.md"
+      ],
+      "gapIds": []
+    },
+    {
+      "area": "emotes",
+      "suite": "feature-emotes",
+      "commonContractVersion": 18,
+      "domainPrerequisite": true,
+      "sourceImplemented": {
+        "publicFacade": true,
+        "completeCatalogComposition": true
+      },
+      "hostVerified": {
+        "publicFacadeReported": true,
+        "componentChecksReported": true,
+        "wholeCatalogSuiteRun": "not-claimed-by-this-audit"
+      },
+      "nativePartial": {
+        "status": "component-checks-reported",
+        "fullAndroidUnverified": true,
+        "deviceUntested": true
+      },
+      "publicTriple": {
+        "required": [
+          "feature.emotes.act",
+          "feature.emotes.observe",
+          "feature.emotes.cleanup"
+        ],
+        "declared": [
+          "feature.emotes.act",
+          "feature.emotes.observe",
+          "feature.emotes.cleanup"
+        ],
+        "defaultOffFlag": "OVERTE_PHONE_FEATURE_EMOTES",
+        "declaration": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "EMOTE_FEATURE_OPERATIONS=",
+          "line": 113
+        },
+        "dispatch": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "if operation in EMOTE_FEATURE_OPERATIONS:",
+          "line": 3103
+        },
+        "facade": {
+          "path": "tests/device/adapters/android-phone/overte_phone_emote_feature.py"
+        },
+        "observer": {
+          "path": "tests/device/adapters/android-phone/script_observer.py",
+          "currentConfigurationVersion": 8,
+          "supported": true
+        }
+      },
+      "prerequisites": [
+        "OVERTE_PHONE_EMOTE_CONFIGURATION",
+        "independently reviewed admission/source pins",
+        "controlled domain"
+      ],
+      "foundationModules": [],
+      "completeSuiteRequiredCapabilities": [
+        "app.foreground",
+        "app.launch",
+        "app.process",
+        "feature.emotes.act",
+        "feature.emotes.cleanup",
+        "feature.emotes.observe",
+        "navigation.enter-domain",
+        "probe.snapshot",
+        "scene.load"
+      ],
+      "originalEvidence": "Normal Emote inputs, source-pinned original Rig/animation/mesh/draw/timed restore histories, actual original motion files/PNGs and independent actor.",
+      "hostTestPaths": [
+        "android/phone/tests/device/test_emote_feature_journey.py",
+        "android/phone/tests/device/test_emote_journey_registration.py"
+      ],
+      "nativeCheckPaths": [
+        "tests/device/contracts/emote/test_phone_emote_qml.py"
+      ],
+      "handoffPaths": [
+        "tests/device/adapters/android-phone/EMOTE_FEATURE.md"
+      ],
+      "gapIds": []
+    },
+    {
+      "area": "world-web",
+      "suite": "feature-world-web",
+      "commonContractVersion": 18,
+      "domainPrerequisite": false,
+      "sourceImplemented": {
+        "publicFacade": true,
+        "completeCatalogComposition": true
+      },
+      "hostVerified": {
+        "publicFacadeReported": true,
+        "componentChecksReported": true,
+        "wholeCatalogSuiteRun": "not-claimed-by-this-audit"
+      },
+      "nativePartial": {
+        "status": "component-checks-reported",
+        "fullAndroidUnverified": true,
+        "deviceUntested": true
+      },
+      "publicTriple": {
+        "required": [
+          "feature.world-web.act",
+          "feature.world-web.observe",
+          "feature.world-web.cleanup"
+        ],
+        "declared": [
+          "feature.world-web.act",
+          "feature.world-web.observe",
+          "feature.world-web.cleanup"
+        ],
+        "defaultOffFlag": "OVERTE_PHONE_FEATURE_WORLD_WEB",
+        "declaration": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "WORLD_WEB_FEATURE_OPERATIONS=",
+          "line": 114
+        },
+        "dispatch": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "if operation in WORLD_WEB_FEATURE_OPERATIONS:",
+          "line": 3073
+        },
+        "facade": {
+          "path": "tests/device/adapters/android-phone/overte_phone_world_web_feature.py"
+        },
+        "observer": {
+          "path": "tests/device/adapters/android-phone/script_observer.py",
+          "currentConfigurationVersion": 8,
+          "supported": true
+        }
+      },
+      "prerequisites": [
+        "OVERTE_PHONE_WORLD_WEB_CONFIGURATION",
+        "independent controlled foreign origin",
+        "reference parity HTTP fixture"
+      ],
+      "foundationModules": [
+        "world-web-video"
+      ],
+      "completeSuiteRequiredCapabilities": [
+        "app.foreground",
+        "app.launch",
+        "app.process",
+        "artifact.screenshot",
+        "feature.world-web.act",
+        "feature.world-web.cleanup",
+        "feature.world-web.observe",
+        "probe.snapshot",
+        "scene.load",
+        "web.reference.close",
+        "web.reference.open",
+        "web.reference.pause",
+        "web.reference.play",
+        "web.reference.seek"
+      ],
+      "originalEvidence": "Normal script-created Web/pointer/IME inputs, original DOM/bridge/document/native+Java+HTTP histories, controlled foreign/error/recovery sources and original PNGs.",
+      "hostTestPaths": [
+        "android/phone/tests/device/test_world_web_feature.py",
+        "android/phone/tests/device/test_world_web_registration.py",
+        "android/phone/tests/device/test_web_reference.py"
+      ],
+      "nativeCheckPaths": [
+        "android/phone/tests/world-web-source-contract-test.py",
+        "android/phone/tests/phone-r8-contract-test.py"
+      ],
+      "handoffPaths": [
+        "tests/device/adapters/android-phone/WORLD_WEB_FEATURE.md",
+        "tests/device/adapters/android-phone/WEB_REFERENCE.md"
+      ],
+      "gapIds": []
+    },
+    {
+      "area": "graphics",
+      "suite": "feature-graphics",
+      "commonContractVersion": 18,
+      "domainPrerequisite": false,
+      "sourceImplemented": {
+        "publicFacade": true,
+        "completeCatalogComposition": true
+      },
+      "hostVerified": {
+        "publicFacadeReported": true,
+        "componentChecksReported": true,
+        "wholeCatalogSuiteRun": "not-claimed-by-this-audit"
+      },
+      "nativePartial": {
+        "status": "source-only-area-instrumentation-uncompiled",
+        "fullAndroidUnverified": true,
+        "deviceUntested": true
+      },
+      "publicTriple": {
+        "required": [
+          "feature.graphics.act",
+          "feature.graphics.observe",
+          "feature.graphics.cleanup"
+        ],
+        "declared": [
+          "feature.graphics.act",
+          "feature.graphics.observe",
+          "feature.graphics.cleanup"
+        ],
+        "defaultOffFlag": "OVERTE_PHONE_FEATURE_GRAPHICS",
+        "declaration": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "GRAPHICS_FEATURE_OPERATIONS=",
+          "line": 110
+        },
+        "dispatch": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "if operation in GRAPHICS_FEATURE_OPERATIONS:",
+          "line": 3063
+        },
+        "facade": {
+          "path": "tests/device/adapters/android-phone/overte_phone_graphics_feature.py"
+        },
+        "observer": {
+          "path": "tests/device/adapters/android-phone/script_observer.py",
+          "currentConfigurationVersion": 8,
+          "supported": true
+        }
+      },
+      "prerequisites": [
+        "OVERTE_PHONE_GRAPHICS_IMAGE_POLICY",
+        "render.snapshot presentation/progress source"
+      ],
+      "foundationModules": [
+        "render-health"
+      ],
+      "completeSuiteRequiredCapabilities": [
+        "app.foreground",
+        "app.launch",
+        "app.process",
+        "feature.graphics.act",
+        "feature.graphics.cleanup",
+        "feature.graphics.observe",
+        "probe.snapshot",
+        "render.snapshot",
+        "scene.load"
+      ],
+      "originalEvidence": "Normal settings/scene/background/restart, original preferences/scene/draw/view/pixel effects, immutable PNGs and separately acquired actor sources.",
+      "hostTestPaths": [
+        "android/phone/tests/device/test_graphics_feature.py",
+        "android/phone/tests/device/test_graphics_samples.py"
+      ],
+      "nativeCheckPaths": [],
+      "handoffPaths": [
+        "tests/device/adapters/android-phone/GRAPHICS_FEATURE.md"
+      ],
+      "gapIds": []
+    },
+    {
+      "area": "audio",
+      "suite": "feature-audio",
+      "commonContractVersion": 18,
+      "domainPrerequisite": true,
+      "sourceImplemented": {
+        "publicFacade": true,
+        "completeCatalogComposition": true
+      },
+      "hostVerified": {
+        "publicFacadeReported": true,
+        "componentChecksReported": true,
+        "wholeCatalogSuiteRun": "not-claimed-by-this-audit"
+      },
+      "nativePartial": {
+        "status": "component-checks-reported",
+        "fullAndroidUnverified": true,
+        "deviceUntested": true
+      },
+      "publicTriple": {
+        "required": [
+          "feature.audio.act",
+          "feature.audio.observe",
+          "feature.audio.cleanup"
+        ],
+        "declared": [
+          "feature.audio.act",
+          "feature.audio.observe",
+          "feature.audio.cleanup"
+        ],
+        "defaultOffFlag": "OVERTE_PHONE_FEATURE_AUDIO",
+        "declaration": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "AUDIO_FEATURE_OPERATIONS=",
+          "line": 118
+        },
+        "dispatch": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "if operation in AUDIO_FEATURE_OPERATIONS:",
+          "line": 3043
+        },
+        "facade": {
+          "path": "tests/device/adapters/android-phone/overte_phone_audio_feature.py"
+        },
+        "observer": {
+          "path": "tests/device/adapters/android-phone/script_observer.py",
+          "currentConfigurationVersion": 8,
+          "supported": true
+        }
+      },
+      "prerequisites": [
+        "OVERTE_PHONE_AUDIO_CONFIGURATION",
+        "OVERTE_E2E_VOICE_TESTS=1",
+        "OVERTE_E2E_RECORDED_PREVIEW_TESTS=1",
+        "independently pinned prepared voice peer/session",
+        "controlled domain"
+      ],
+      "foundationModules": [
+        "audio-controls",
+        "permission-recovery",
+        "sound-playback",
+        "voice-roundtrip"
+      ],
+      "completeSuiteRequiredCapabilities": [
+        "app.foreground",
+        "app.launch",
+        "app.process",
+        "audio.mute",
+        "feature.audio.act",
+        "feature.audio.cleanup",
+        "feature.audio.observe",
+        "navigation.enter-domain",
+        "permission.set",
+        "permission.snapshot",
+        "probe.snapshot",
+        "scene.load",
+        "sound.play",
+        "voice.exchange"
+      ],
+      "originalEvidence": "Normal mute/record/preview, hardware-callback-bound input seam without permission/codec bypass, original microphone/network/codec/playout/PC PCM evidence.",
+      "hostTestPaths": [
+        "android/phone/tests/device/test_audio_feature.py",
+        "android/phone/tests/device/test_audio_registration.py"
+      ],
+      "nativeCheckPaths": [
+        "android/phone/tests/audio-fixture-source-contract-test.py"
+      ],
+      "handoffPaths": [
+        "tests/device/adapters/android-phone/AUDIO_FEATURE.md"
+      ],
+      "gapIds": []
+    },
+    {
+      "area": "chat",
+      "suite": "feature-chat",
+      "commonContractVersion": 18,
+      "domainPrerequisite": true,
+      "sourceImplemented": {
+        "publicFacade": true,
+        "completeCatalogComposition": true
+      },
+      "hostVerified": {
+        "publicFacadeReported": true,
+        "componentChecksReported": true,
+        "wholeCatalogSuiteRun": "not-claimed-by-this-audit"
+      },
+      "nativePartial": {
+        "status": "component-checks-reported",
+        "fullAndroidUnverified": true,
+        "deviceUntested": true
+      },
+      "publicTriple": {
+        "required": [
+          "feature.chat.act",
+          "feature.chat.observe",
+          "feature.chat.cleanup"
+        ],
+        "declared": [
+          "feature.chat.act",
+          "feature.chat.observe",
+          "feature.chat.cleanup"
+        ],
+        "defaultOffFlag": "OVERTE_PHONE_FEATURE_CHAT",
+        "declaration": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "CHAT_FEATURE_OPERATIONS=",
+          "line": 117
+        },
+        "dispatch": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "if operation in CHAT_FEATURE_OPERATIONS:",
+          "line": 3034
+        },
+        "facade": {
+          "path": "tests/device/adapters/android-phone/overte_phone_chat_feature.py"
+        },
+        "observer": {
+          "path": "tests/device/adapters/android-phone/script_observer.py",
+          "currentConfigurationVersion": 8,
+          "supported": true
+        }
+      },
+      "prerequisites": [
+        "OVERTE_PHONE_CHAT_CONFIGURATION",
+        "OVERTE_ANDROID_E2E_TEXT_INPUT=1 (text-input foundation)",
+        "OVERTE_E2E_VOICE_TESTS=1 (existing native text compile profile)",
+        "independently pinned prepared Chat assignment client and mixer controller"
+      ],
+      "foundationModules": [
+        "text-input"
+      ],
+      "completeSuiteRequiredCapabilities": [
+        "app.foreground",
+        "app.launch",
+        "app.process",
+        "feature.chat.act",
+        "feature.chat.cleanup",
+        "feature.chat.observe",
+        "navigation.enter-domain",
+        "probe.snapshot",
+        "scene.load",
+        "text.dismiss",
+        "text.focus",
+        "text.snapshot",
+        "text.type"
+      ],
+      "originalEvidence": "Normal QML controls/Send/history settings, pinned actual VM source, original primary and independent native peer receive ledgers, mixer effects, original images.",
+      "hostTestPaths": [
+        "android/phone/tests/device/test_chat_feature.py",
+        "android/phone/tests/device/test_chat_foundation.py"
+      ],
+      "nativeCheckPaths": [
+        "android/phone/tests/phone-chat-native-test.py",
+        "android/phone/tests/phone-chat-peer-native-test.py",
+        "android/phone/tests/phone-chat-history-native-test.py"
+      ],
+      "handoffPaths": [
+        "tests/device/adapters/android-phone/CHAT_FEATURE.md"
+      ],
+      "gapIds": []
+    },
+    {
+      "area": "snapshots",
+      "suite": "feature-snapshots",
+      "commonContractVersion": 18,
+      "domainPrerequisite": true,
+      "sourceImplemented": {
+        "publicFacade": true,
+        "completeCatalogComposition": true
+      },
+      "hostVerified": {
+        "publicFacadeReported": true,
+        "componentChecksReported": true,
+        "wholeCatalogSuiteRun": "both-backends-host-passed"
+      },
+      "nativePartial": {
+        "status": "component-checks-reported",
+        "fullAndroidUnverified": true,
+        "deviceUntested": true
+      },
+      "publicTriple": {
+        "required": [
+          "feature.snapshots.act",
+          "feature.snapshots.observe",
+          "feature.snapshots.cleanup"
+        ],
+        "declared": [
+          "feature.snapshots.act",
+          "feature.snapshots.observe",
+          "feature.snapshots.cleanup"
+        ],
+        "defaultOffFlag": "OVERTE_PHONE_FEATURE_SNAPSHOTS",
+        "declaration": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "SNAPSHOTS_FEATURE_OPERATIONS=",
+          "line": 124
+        },
+        "dispatch": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "if operation in SNAPSHOTS_FEATURE_OPERATIONS:",
+          "line": 3093
+        },
+        "facade": {
+          "path": "tests/device/adapters/android-phone/overte_phone_snapshots_feature.py"
+        },
+        "observer": {
+          "path": "tests/device/adapters/android-phone/script_observer.py",
+          "currentConfigurationVersion": 8,
+          "supported": true
+        }
+      },
+      "prerequisites": [
+        "OVERTE_PHONE_FEATURE_SNAPSHOTS=1 (default-off source opt-in; actual compiled E2E hooks and original controls remain required)",
+        "OVERTE_PHONE_NORMAL_SNAPSHOT=1 (existing owned five-format foundation)",
+        "OVERTE_PHONE_SNAPSHOTS_CONFIGURATION (closed secret-free original config)",
+        "controlled domain and original HTTPS OAuth account/upload fixture",
+        "separately credentialed observer-v8 Snapshot actor with lifecycle-v3 ownership; actual pinned receiving fixture APK remains required",
+        "Complete MediaStore SDK29+ and document-picker SDK26-28 common host replays qualified; actual Android OS/APK/device qualification remains separate"
+      ],
+      "foundationModules": [
+        "domain-enter",
+        "snapshot-output-parity"
+      ],
+      "completeSuiteRequiredCapabilities": [
+        "app.foreground",
+        "app.launch",
+        "app.process",
+        "feature.snapshots.act",
+        "feature.snapshots.cleanup",
+        "feature.snapshots.observe",
+        "navigation.enter-domain",
+        "probe.snapshot",
+        "scene.load",
+        "snapshot.capture",
+        "snapshot.close",
+        "snapshot.files",
+        "snapshot.open"
+      ],
+      "originalEvidence": "Both unchanged common v18 backend host modules passed on the recorded integrated implementation: SDK26 WHOLE27 and SDK29 WHOLE23. The facade composes original normal inputs, independently credentialed Actor-v3 current measurements, Primary-cue-v1 scheduling only, actual private files/inodes/bytes, controlled loopback HTTPS OAuth/multipart originals and strict fixture-close/quiet/Actor-exit/repeated retirement. SDK29 native/SDK/OS/consumer/render signals remain explicit synthetic producers. SDK26 also executes unchanged SnapshotDocumentsEvidence Java in a separate host JVM with actual file/FD/hash/delete/absence effects; Android PackageManager/Binder/UID/APK/native/renderer are explicit host seams. Mandatory foundations and targeted recovery remain required. No complete Android client/APK build or physical device acceptance is claimed.",
+      "hostTestPaths": [
+        "android/phone/tests/device/test_snapshot_foundation.py",
+        "android/phone/tests/device/test_snapshot_handoff_audit.py",
+        "android/phone/tests/device/test_snapshot_capture_files.py",
+        "android/phone/tests/device/test_snapshots_measurements.py",
+        "android/phone/tests/device/test_snapshot_upload_bytes.py",
+        "android/phone/tests/device/test_snapshots_observer.py",
+        "android/phone/tests/device/test_snapshot_handoff_input.py",
+        "android/phone/tests/device/test_snapshots_feature.py",
+        "android/phone/tests/device/test_snapshots_registration.py",
+        "android/phone/tests/device/test_snapshots_role.py",
+        "android/phone/tests/device/test_snapshots_actor.py",
+        "android/phone/tests/device/test_snapshot_handoff_admission_audit.py",
+        "android/phone/tests/device/test_snapshot_cancel_followfloor_audit.py",
+        "android/phone/tests/device/test_snapshots_feature_journey.py",
+        "android/phone/tests/device/test_snapshot_documents_journey_boundary.py",
+        "android/phone/tests/device/test_snapshots_full_retirement_audit.py",
+        "android/phone/tests/device/test_snapshots_retirement_audit.py",
+        "android/phone/tests/device/test_snapshot_retired_inspections.py",
+        "android/phone/tests/device/test_snapshots_publication_guard.py",
+        "android/phone/tests/device/test_snapshot_documents_acquisition_lease.py",
+        "android/phone/tests/device/test_snapshots_historical_png.py",
+        "android/phone/tests/device/test_snapshots_original_clone.py",
+        "android/phone/tests/device/test_snapshot_catalog_pass.py",
+        "android/phone/tests/device/test_snapshots_marker_phase.py",
+        "android/phone/tests/device/test_snapshots_retirement_actor_versions.py",
+        "android/phone/tests/device/test_snapshots_storage_intent.py",
+        "android/phone/tests/device/test_snapshots_distinct.py",
+        "android/phone/tests/device/test_snapshots_actor_schedule.py",
+        "android/phone/tests/device/test_snapshots_polling.py",
+        "android/phone/tests/device/test_snapshots_resident_actor.py",
+        "android/phone/tests/device/test_snapshots_partial_read_resume.py",
+        "android/phone/tests/device/test_snapshots_phase_transition.py",
+        "android/phone/tests/device/test_snapshots_primary_cleanup_stages.py",
+        "android/phone/tests/device/test_snapshots_history_pass.py",
+        "android/phone/tests/device/test_snapshots_primary_history_pass.py",
+        "android/phone/tests/device/test_snapshots_quiet_role_reuse.py",
+        "android/phone/tests/device/test_snapshots_evidence.py",
+        "android/phone/tests/device/test_snapshots_ephemeral_role_disposal.py",
+        "android/phone/tests/device/test_snapshots_constructor_history_pass.py",
+        "android/phone/tests/device/test_snapshots_actor_schedule_migration.py",
+        "android/phone/tests/device/test_snapshots_actor_primary_cue.py",
+        "android/phone/tests/device/test_snapshots_cleanup_close_race.py",
+        "android/phone/tests/device/test_snapshots_passive_constructor_history.py",
+        "android/phone/tests/device/test_snapshots_read_ready_slot.py",
+        "android/phone/tests/device/test_snapshots_closing_cancel_history.py",
+        "android/phone/tests/device/test_snapshots_actor_maintenance.py",
+        "android/phone/tests/device/test_snapshots_actor_ordinary_stages.py",
+        "android/phone/tests/device/test_snapshots_active_cancel_history.py",
+        "android/phone/tests/device/test_snapshots_actor_history.py",
+        "android/phone/tests/device/test_snapshots_input_replay_guard.py",
+        "android/phone/tests/device/test_snapshots_locked_slot_rebuild.py",
+        "android/phone/tests/device/test_snapshots_cleanup_constructor_scope.py"
+      ],
+      "nativeCheckPaths": [
+        "android/phone/tests/device/test_snapshot_capture_files_native.py",
+        "android/phone/tests/device/test_snapshot_handoff_audit_native.py",
+        "android/phone/tests/snapshot-upload-source-contract-test.py",
+        "android/phone/tests/phone-snapshot-export-native-test.py",
+        "android/phone/tests/device/test_create_marker_refresh.py"
+      ],
+      "handoffPaths": [
+        "tests/device/adapters/android-phone/SNAPSHOT_FEATURE.md",
+        "tests/device/adapters/android-phone/SNAPSHOT_UPLOAD.md",
+        "tests/device/adapters/android-phone/SNAPSHOT_OS_RETIREMENT.md",
+        "tests/device/adapters/android-phone/SNAPSHOT_CAPTURE_FILES.md",
+        "tests/device/adapters/android-phone/SNAPSHOT_HANDOFF_AUDIT.md",
+        "tests/device/adapters/android-phone/SNAPSHOT_OBSERVER.md",
+        "tests/device/adapters/android-phone/SNAPSHOT_PUBLIC_COMPOSITION_AUDIT.md",
+        "tests/device/adapters/android-phone/SNAPSHOT_DOCUMENTS_HOST_REPLAY.md"
+      ],
+      "gapIds": []
+    },
+    {
+      "area": "scripts",
+      "suite": "feature-scripts",
+      "commonContractVersion": 18,
+      "domainPrerequisite": false,
+      "sourceImplemented": {
+        "publicFacade": true,
+        "completeCatalogComposition": true
+      },
+      "hostVerified": {
+        "publicFacadeReported": true,
+        "componentChecksReported": true,
+        "wholeCatalogSuiteRun": "not-claimed-by-this-audit"
+      },
+      "nativePartial": {
+        "status": "source-only-area-instrumentation-uncompiled",
+        "fullAndroidUnverified": true,
+        "deviceUntested": true
+      },
+      "publicTriple": {
+        "required": [
+          "feature.scripts.act",
+          "feature.scripts.observe",
+          "feature.scripts.cleanup"
+        ],
+        "declared": [
+          "feature.scripts.act",
+          "feature.scripts.observe",
+          "feature.scripts.cleanup"
+        ],
+        "defaultOffFlag": "OVERTE_PHONE_FEATURE_SCRIPTS",
+        "declaration": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "SCRIPT_FEATURE_OPERATIONS=",
+          "line": 108
+        },
+        "dispatch": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "if operation in SCRIPT_FEATURE_OPERATIONS:",
+          "line": 3051
+        },
+        "facade": {
+          "path": "tests/device/adapters/android-phone/overte_phone_script_feature.py"
+        },
+        "observer": {
+          "path": "tests/device/adapters/android-phone/script_observer.py",
+          "currentConfigurationVersion": 8,
+          "supported": true
+        }
+      },
+      "prerequisites": [
+        "OVERTE_PHONE_NORMAL_SCRIPTS=1",
+        "controls.primary (scripted-entity foundation)"
+      ],
+      "foundationModules": [
+        "scripts-management",
+        "scripted-entity"
+      ],
+      "completeSuiteRequiredCapabilities": [
+        "app.foreground",
+        "app.launch",
+        "app.process",
+        "feature.scripts.act",
+        "feature.scripts.cleanup",
+        "feature.scripts.observe",
+        "input.primary",
+        "probe.snapshot",
+        "scene.load",
+        "scripts.load-url",
+        "scripts.manager.close",
+        "scripts.manager.open",
+        "scripts.restart",
+        "scripts.stop"
+      ],
+      "originalEvidence": "Normal Script Manager/load/restart/stop/file inputs; independent VM/compiler/require/entity-effect and file/lifecycle originals; separate original actor.",
+      "hostTestPaths": [
+        "android/phone/tests/device/test_script_feature_journey.py",
+        "android/phone/tests/device/test_script_feature.py"
+      ],
+      "nativeCheckPaths": [],
+      "handoffPaths": [
+        "tests/device/adapters/android-phone/SCRIPT_FEATURE.md"
+      ],
+      "gapIds": []
+    },
+    {
+      "area": "assets",
+      "suite": "feature-assets",
+      "commonContractVersion": 18,
+      "domainPrerequisite": true,
+      "sourceImplemented": {
+        "publicFacade": true,
+        "completeCatalogComposition": true
+      },
+      "hostVerified": {
+        "publicFacadeReported": true,
+        "componentChecksReported": true,
+        "wholeCatalogSuiteRun": "not-claimed-by-this-audit"
+      },
+      "nativePartial": {
+        "status": "component-checks-reported",
+        "fullAndroidUnverified": true,
+        "deviceUntested": true
+      },
+      "publicTriple": {
+        "required": [
+          "feature.assets.act",
+          "feature.assets.observe",
+          "feature.assets.cleanup"
+        ],
+        "declared": [
+          "feature.assets.act",
+          "feature.assets.observe",
+          "feature.assets.cleanup"
+        ],
+        "defaultOffFlag": "OVERTE_PHONE_FEATURE_ASSETS",
+        "declaration": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "ASSETS_FEATURE_OPERATIONS=",
+          "line": 112
+        },
+        "dispatch": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "if operation in ASSETS_FEATURE_OPERATIONS:",
+          "line": 3088
+        },
+        "facade": {
+          "path": "tests/device/adapters/android-phone/overte_phone_assets_feature.py"
+        },
+        "observer": {
+          "path": "tests/device/adapters/android-phone/script_observer.py",
+          "currentConfigurationVersion": 8,
+          "supported": true
+        }
+      },
+      "prerequisites": [
+        "OVERTE_PHONE_ASSETS_CONFIGURATION",
+        "OVERTE_PHONE_ASSETS_ACTOR_CONFIGURATION",
+        "independent domain Asset Server/oven originals and permission provider"
+      ],
+      "foundationModules": [
+        "asset-load"
+      ],
+      "completeSuiteRequiredCapabilities": [
+        "app.foreground",
+        "app.launch",
+        "app.process",
+        "asset.load",
+        "feature.assets.act",
+        "feature.assets.cleanup",
+        "feature.assets.observe",
+        "navigation.enter-domain",
+        "probe.snapshot",
+        "scene.load"
+      ],
+      "originalEvidence": "Normal Assets import/upload/rename/delete/rez and permissions, original mapping/content/upload/geometry/draw/oven/blob histories and independent actor process.",
+      "hostTestPaths": [
+        "android/phone/tests/device/test_assets_feature.py",
+        "android/phone/tests/device/test_assets_registration.py",
+        "android/phone/tests/device/test_assets_backend.py"
+      ],
+      "nativeCheckPaths": [
+        "android/phone/tests/device/test_assets_native_reads.py",
+        "android/phone/tests/device/test_assets_native_ui.py",
+        "android/phone/tests/device/test_assets_geometry_input.py",
+        "android/phone/tests/device/test_assets_bake_originals.py"
+      ],
+      "handoffPaths": [
+        "tests/device/adapters/android-phone/ASSETS_FEATURE.md"
+      ],
+      "gapIds": []
+    },
+    {
+      "area": "lifecycle-input",
+      "suite": "feature-lifecycle-input",
+      "commonContractVersion": 18,
+      "domainPrerequisite": false,
+      "sourceImplemented": {
+        "publicFacade": true,
+        "completeCatalogComposition": true
+      },
+      "hostVerified": {
+        "publicFacadeReported": true,
+        "componentChecksReported": true,
+        "wholeCatalogSuiteRun": "not-claimed-by-this-audit"
+      },
+      "nativePartial": {
+        "status": "component-checks-reported",
+        "fullAndroidUnverified": true,
+        "deviceUntested": true
+      },
+      "publicTriple": {
+        "required": [
+          "feature.lifecycle-input.act",
+          "feature.lifecycle-input.observe",
+          "feature.lifecycle-input.cleanup"
+        ],
+        "declared": [
+          "feature.lifecycle-input.act",
+          "feature.lifecycle-input.observe",
+          "feature.lifecycle-input.cleanup"
+        ],
+        "defaultOffFlag": "OVERTE_PHONE_FEATURE_LIFECYCLE_INPUT",
+        "declaration": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "LIFECYCLE_INPUT_FEATURE_OPERATIONS=",
+          "line": 122
+        },
+        "dispatch": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "if operation in LIFECYCLE_INPUT_FEATURE_OPERATIONS:",
+          "line": 3021
+        },
+        "facade": {
+          "path": "tests/device/adapters/android-phone/overte_phone_lifecycle_feature.py"
+        },
+        "observer": {
+          "path": "tests/device/adapters/android-phone/script_observer.py",
+          "currentConfigurationVersion": 8,
+          "supported": true
+        }
+      },
+      "prerequisites": [
+        "OVERTE_PHONE_LIFECYCLE_INPUT_IMAGE_POLICY",
+        "OVERTE_ANDROID_E2E_TEXT_INPUT=1",
+        "OVERTE_E2E_VOICE_TESTS=1",
+        "controls.move.forward",
+        "android-debug-e2e controlled scene"
+      ],
+      "foundationModules": [
+        "lifecycle-under-load",
+        "tablet-input-isolation",
+        "text-input"
+      ],
+      "completeSuiteRequiredCapabilities": [
+        "app.foreground",
+        "app.launch",
+        "app.process",
+        "feature.lifecycle-input.act",
+        "feature.lifecycle-input.cleanup",
+        "feature.lifecycle-input.observe",
+        "input.move",
+        "lifecycle.background",
+        "probe.snapshot",
+        "scene.load",
+        "tablet.close",
+        "tablet.open",
+        "text.dismiss",
+        "text.focus",
+        "text.snapshot",
+        "text.type"
+      ],
+      "originalEvidence": "Original Create/Chat/Scripts context/field identities, retained real native IME guard, normal original Up dispatch and independent motion/probe/render/actor.",
+      "hostTestPaths": [
+        "android/phone/tests/device/test_lifecycle_feature.py",
+        "android/phone/tests/device/test_lifecycle_measurements.py"
+      ],
+      "nativeCheckPaths": [
+        "android/phone/tests/device/test_lifecycle_editor_native.py",
+        "android/phone/tests/device/test_lifecycle_world_native.py"
+      ],
+      "handoffPaths": [
+        "tests/device/adapters/android-phone/LIFECYCLE_INPUT_FEATURE.md"
+      ],
+      "gapIds": []
+    },
+    {
+      "area": "tablet-web",
+      "suite": "feature-tablet-web",
+      "commonContractVersion": 18,
+      "domainPrerequisite": false,
+      "sourceImplemented": {
+        "publicFacade": true,
+        "completeCatalogComposition": true
+      },
+      "hostVerified": {
+        "publicFacadeReported": true,
+        "componentChecksReported": true,
+        "wholeCatalogSuiteRun": "not-claimed-by-this-audit"
+      },
+      "nativePartial": {
+        "status": "component-checks-reported",
+        "fullAndroidUnverified": true,
+        "deviceUntested": true
+      },
+      "publicTriple": {
+        "required": [
+          "feature.tablet-web.act",
+          "feature.tablet-web.observe",
+          "feature.tablet-web.cleanup"
+        ],
+        "declared": [
+          "feature.tablet-web.act",
+          "feature.tablet-web.observe",
+          "feature.tablet-web.cleanup"
+        ],
+        "defaultOffFlag": "OVERTE_PHONE_FEATURE_TABLET_WEB",
+        "declaration": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "TABLET_WEB_FEATURE_OPERATIONS=",
+          "line": 115
+        },
+        "dispatch": {
+          "path": "tests/device/adapters/android-phone/appium_adapter.py",
+          "symbol": "if operation in TABLET_WEB_FEATURE_OPERATIONS:",
+          "line": 3083
+        },
+        "facade": {
+          "path": "tests/device/adapters/android-phone/overte_phone_tablet_web_feature.py"
+        },
+        "observer": {
+          "path": "tests/device/adapters/android-phone/script_observer.py",
+          "currentConfigurationVersion": 8,
+          "supported": true
+        }
+      },
+      "prerequisites": [
+        "OVERTE_PHONE_TABLET_WEB_CONFIGURATION",
+        "independent controlled foreign origin",
+        "reference parity HTTP fixture"
+      ],
+      "foundationModules": [
+        "tablet-web-video",
+        "tablet"
+      ],
+      "completeSuiteRequiredCapabilities": [
+        "app.foreground",
+        "app.launch",
+        "app.process",
+        "artifact.screenshot",
+        "feature.tablet-web.act",
+        "feature.tablet-web.cleanup",
+        "feature.tablet-web.observe",
+        "probe.snapshot",
+        "scene.load",
+        "tablet.close",
+        "tablet.open",
+        "web.reference.close",
+        "web.reference.open",
+        "web.reference.pause",
+        "web.reference.play",
+        "web.reference.seek"
+      ],
+      "originalEvidence": "World-browser originals plus actual Tablet inline carrier/lease/nonce identity, HTML/data sources and retired inline-message rejection; normal pointer/video foundations.",
+      "hostTestPaths": [
+        "android/phone/tests/device/test_tablet_web_feature.py",
+        "android/phone/tests/device/test_tablet_web_registration.py",
+        "android/phone/tests/device/test_web_reference.py"
+      ],
+      "nativeCheckPaths": [
+        "android/phone/tests/world-web-source-contract-test.py",
+        "android/phone/tests/phone-r8-contract-test.py"
+      ],
+      "handoffPaths": [
+        "tests/device/adapters/android-phone/TABLET_WEB_FEATURE.md",
+        "tests/device/adapters/android-phone/WEB_REFERENCE.md"
+      ],
+      "gapIds": []
+    }
+  ],
+  "nativeBuildEnablement": {
+    "property": "overteFeatureTests",
+    "values": [
+      "ON",
+      "OFF"
+    ],
+    "default": "OFF",
+    "enabledBuildType": "debug",
+    "otherBuildTypes": "OFF",
+    "cmakeOption": "OVERTE_E2E_FEATURE_TESTS",
+    "separateFoundationProperty": "overteVoiceTests=true",
+    "source": "android/phone/apps/phoneInterface/build.gradle",
+    "handoff": "android/phone/docs/BUILD.md",
+    "componentCheck": "android/phone/tests/phone-feature-build-flag-test.py",
+    "qualification": "Original Gradle environment loader, Groovy DSL blocks and CMake option checked on the host. No complete Android build, native application compilation or device acceptance."
+  }
+}

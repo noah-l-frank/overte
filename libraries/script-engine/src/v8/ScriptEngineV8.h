@@ -87,7 +87,8 @@ public:  // ScriptEngine implementation
 
     std::unique_ptr<ScriptEngineScopeGuard> getScopeGuard() override;
     virtual void abortEvaluation() override;
-    bool isEvaluationAborted() const { return _abortRequested.load(); }
+    void runCleanup(const std::function<void()>& cleanup) override;
+    bool isEvaluationAborted() const { return _abortRequested.load() && !_cleanupRunning.load(); }
     virtual void clearExceptions() override;
     virtual ScriptContext* currentContext() const override;
     Q_INVOKABLE virtual ScriptValue evaluate(const QString& program, const QString& fileName = QString()) override;
@@ -201,6 +202,12 @@ public: // not for public use, but I don't like how Qt strings this along with p
         Q_ASSERT(_v8Isolate != nullptr);
         return _v8Isolate;}
     v8::Local<v8::Context> getContext();
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    void featureRecordCompilation(v8::Local<v8::Script> script, v8::Local<v8::String> actualCode);
+    int featureCurrentScriptId() const;
+    int featureFunctionScriptId(v8::Local<v8::Function> function) const;
+    int featureFunctionScriptId(const ScriptValue& function) const;
+#endif
     const v8::Local<v8::Context> getConstContext() const;
     QString formatErrorMessageFromTryCatch(v8::TryCatch &tryCatch);
     // Useful for debugging
@@ -254,6 +261,9 @@ protected:
 
     // V8TODO: clean up isolate when script engine is destroyed?
     std::atomic<bool> _abortRequested { false };
+    std::atomic<bool> _cleanupStarted { false };
+    std::atomic<bool> _cleanupRunning { false };
+    std::atomic<unsigned long long> _abortGeneration { 0 };
     v8::Isolate* _v8Isolate;
 
     struct CustomMarshal {

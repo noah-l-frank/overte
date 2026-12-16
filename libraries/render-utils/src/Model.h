@@ -18,6 +18,10 @@
 #include <QObject>
 #include <QUrl>
 #include <QMutex>
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include <QUuid>
+#include "FeatureModelLoads.h"
+#endif
 
 #include <unordered_map>
 #include <unordered_set>
@@ -86,6 +90,11 @@ class Model : public QObject, public std::enable_shared_from_this<Model>, public
     Q_OBJECT
 
 public:
+
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    QString e2eModelInstance() const { return _e2eModelInstance; }
+    QVariantMap e2eModelLoads() { return _e2eModelLoads.snapshot(); }
+#endif
 
     typedef RenderArgs::RenderMode RenderMode;
 
@@ -384,6 +393,10 @@ signals:
     void rigReset();
 
 protected:
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    overte::e2e::FeatureModelLoads _e2eModelLoads;
+    const QString _e2eModelInstance {QUuid::createUuid().toString(QUuid::WithoutBraces).remove('-')};
+#endif
 
     std::unordered_map<unsigned int, quint16> _priorityMap; // only used for materialMapping
     std::unordered_map<unsigned int, std::vector<graphics::MaterialLayer>> _materialMapping; // generated during applyMaterialMapping

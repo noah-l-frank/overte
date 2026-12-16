@@ -78,6 +78,10 @@ public:
 
     QStringList getRunningScripts();
     ScriptManagerPointer getScriptEngine(const QUrl& scriptHash);
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    QVariantMap featureScriptObservation();
+    QVariantMap featureScriptWorkObservation(const QString& managerInstance, const QString& requestId);
+#endif
 
     ScriptsModel* scriptsModel() { return &_scriptsModel; };
     ScriptsModelFilter* scriptsModelFilter() { return &_scriptsModelFilter; };
@@ -412,6 +416,9 @@ protected:
     QMultiHash<QUrl, ScriptManagerPointer> _scriptManagersHash;
     QSet<ScriptManagerPointer> _allKnownScriptManagers;
     QMutex _allScriptsMutex;
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    quint64 _featureKnownScriptRevision {0};
+#endif
     ScriptsModel _scriptsModel;
     ScriptsModelFilter _scriptsModelFilter;
     std::atomic<bool> _isStopped { false };

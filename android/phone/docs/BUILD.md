@@ -23,6 +23,18 @@ For the device-free Actions checks and trusted build-runner architecture, see
 Run the commands in this document from the repository's `android/phone/`
 directory.
 
+## Local domain certificates in debug builds
+
+The Phone debug resource overlay adds Android's user-installed CA store through
+`debug-overrides`. Install a laboratory CA through Android Settings and verify
+its SHA-256 fingerprint before signing in to a local HTTPS domain. The private
+CA key stays on the laboratory server. TLS chain and hostname verification
+remain enabled; this does not accept arbitrary server certificates.
+
+The shared main configuration and release APK continue to trust system CAs.
+Android ignores `debug-overrides` when the application is not debuggable. See
+[Android's network security configuration](https://developer.android.com/privacy-and-security/security-config#TrustingDebugCa).
+
 ## Fast x86_64 emulator tests
 
 The production Phone APK remains ARM64-only. For local instrumentation tests,
@@ -385,7 +397,7 @@ app having a tablet button:
 | Surface | Device-free status | Remaining device validation |
 | --- | --- | --- |
 | Login | Screen-space QML, native IME fields, touch-sized entry, cancellable pending request, idempotent focus cleanup | IME resize and real account/domain authentication |
-| Settings | Local QML with selector-backed 250% host scaling; General Settings is fail-closed to Phone Navigation and touch-look sensitivity; Security allowlists are normalized and IME-safe; incomplete scripting-plugin, controller, VR, and unbounded desktop Graphics controls are neither shown nor constructed; the Phone graphics adapter supplies bounded world-effect controls when the shared startup and Settings hooks are integrated | Every retained subpage and allowlist editor |
+| Settings | Local QML with selector-backed 250% host scaling; General Settings is fail-closed to Phone Navigation and touch-look sensitivity; Security allowlists are normalized and IME-safe; incomplete scripting-plugin, controller, VR, and unbounded desktop Graphics controls are neither shown nor constructed; normal Settings > Graphics opens the bounded Phone world-effect controls | Every retained subpage and allowlist editor |
 | Audio | Local QML locked to the available non-HMD context; redundant mode tab, keyboard PTT, HMD, and desktop avatar-audio overlays are selector-gated out | Device enumeration, sliders, mute, stereo and scrolling |
 | Menu | Local QML navigation | Each retained action and modal result |
 | Shield | Native privacy-radius action; closes the phone tablet after activation | Visible/audio feedback and repeated activation |
@@ -551,9 +563,9 @@ render scale. User choices are stored under `phone/graphics/`; missing or invali
 preferences retain native startup defaults. Enabling local lights restores the
 renderer grid before enabling light content. The controller accepts messages
 only from the first-party Settings screen and runs only in the Android Phone
-product. Its shared startup/profile/message-routing hooks must be integrated
-before the page becomes a normal Settings entry; iOS must retain its own
-Graphics page when the shared touch selector is propagated.
+product. Normal startup registers the controller, and the actual Phone profile
+admits the Settings > Graphics entry. QFileSelector chooses the bounded Phone
+page; controller/VR pages remain unavailable. iOS retains its own Graphics page.
 
 Run the controller and real Qt 5 pointer/layout regressions from the repository
 root (requires Qt 5 `qmltestrunner` and Qt Quick Controls 2):
@@ -562,7 +574,10 @@ root (requires Qt 5 `qmltestrunner` and Qt Quick Controls 2):
 python3 android/phone/tests/phone-graphics-test.py
 ```
 
-These host tests validate controls and policy. Physical-device validation still
+The regression also instantiates the actual Phone profile and shared Settings
+capability gate. Directly constructing the graphics page alone did not catch a
+hidden normal entry. These host tests validate controls and policy.
+Physical-device validation still
 needs the same reference world with effects off/on, restart persistence,
 local-light correctness, mirror content and temperature/frame-rate sampling.
 
@@ -749,6 +764,69 @@ Run the secret-free static release check with:
 ./tests/phone-release-config-test.sh
 ```
 
+## Dedicated feature E2E debug build
+
+The Phone module accepts the exact Gradle property `overteFeatureTests=ON|OFF`.
+Missing means `OFF`; empty values, `true`, `1`, different case and whitespace
+are rejected before dependency preparation. Only the `debug` build type may
+forward `ON` to CMake's `OVERTE_E2E_FEATURE_TESTS` option. Release, emulator and
+other build types force `OFF`. The final DSL callback runs after `initWith`
+inheritance, removes earlier definitions of that exact CMake variable and adds
+one authoritative value while preserving unrelated arguments. The root CMake
+option remains default `OFF`; setting an environment variable named
+`OVERTE_E2E_FEATURE_TESTS` alone does not activate this forwarder.
+
+The existing wrapper accepts only `build [--stacktrace]`. Preserve that wrapper's
+existing dependency checks, JDK, temporary-directory and resource settings by passing
+the property through Gradle's standard project-property environment prefix:
+
+```bash
+ORG_GRADLE_PROJECT_overteFeatureTests=ON \
+ORG_GRADLE_PROJECT_overteVoiceTests=true \
+./build.sh build
+```
+
+This requires the existing prepared, network-isolated build environment; the
+wrapper does not forward `--offline` or arbitrary `-P` arguments. No wrapper or
+dependency guard is bypassed or changed by this property.
+
+With the verified Phone Qt/non-Qt graph, 16 KiB sentinel and host tools already
+prepared, use the installed SDK36, NDK27.3.13750724, CMake3.31.6 and JDK17–21.
+The private Gradle cache must already contain Gradle8.13, AGP8.13.2 and its full
+dependency closure. From `android/phone/`, this build-only invocation selects
+the feature hooks and the existing separate voice/controlled-fixture hooks:
+
+```bash
+JAVA_HOME=/absolute/prepared/jdk-21 \
+ANDROID_SDK_ROOT=/absolute/prepared/android-sdk \
+ANDROID_NDK_HOME=/absolute/prepared/android-sdk/ndk/27.3.13750724 \
+GRADLE_USER_HOME=/absolute/private/prepared-gradle-home \
+/absolute/prepared/gradle-8.13/bin/gradle --offline --no-daemon \
+    --settings-file settings.gradle \
+    -PoverteFeatureTests=ON -PoverteVoiceTests=true \
+    :phoneInterface:assembleDebug
+```
+
+Using the already prepared Gradle executable avoids wrapper-distribution
+acquisition; `--offline` preserves offline Gradle dependency resolution. Existing
+build isolation and content-bound dependency checks still apply. This does not
+download, install, launch or test an APK. `overteVoiceTests` is an independent
+existing opt-in, needed by foundations using its controlled source/resource
+hooks; it does not enable feature instrumentation by itself.
+
+The feature hooks require `OVERTE_E2E_FEATURE_TESTS=ON` at native compilation
+and their existing `--testScript`, lifecycle and candidate/process guards at
+runtime. Each public adapter area retains its own default-off configuration and
+mandatory foundations. A successful ordinary APK build with this option `OFF`
+does not compile or qualify those hooks. The prepared
+[`phone-feature-build-flag-test.py`](../tests/phone-feature-build-flag-test.py)
+runs the original Gradle project-environment loader and Groovy blocks against
+explicit environment/Android DSL endpoints and the
+original CMake option in fresh host output. It verifies ON/OFF, invalid input,
+variant inheritance and clearing an old ON cache without running Gradle/AGP,
+resolving dependencies or contacting devices. This component check is not a
+complete Android build or device acceptance result.
+
 ## Dedicated voice test build
 
 The optional [synthetic voice roundtrip](../../../tests/device/VOICE_ROUNDTRIP.md)
@@ -854,6 +932,25 @@ texture IME and arbitrary rotated native overlays remain unqualified. F-Droid
 source-only acceptance additionally requires the existing cold-build gates.
 
 ## Current Phone host matrix
+
+The world-texture capture retries a signaled buffer when its first latch still
+has the previous producer timestamp. Two bounded retries retain the exact
+document/surface lease and freshness checks without polling an idle page forever.
+The existing frame-gate host test covers stale signals, in-flight delivery, retry
+exhaustion and revocation. Actual final-frame refresh still requires the normal
+Gboard Undo/Redo device sequence; a Chromium screenshot can itself wake drawing.
+
+The Phone editor forwards Android API 34 range replacement through the existing
+native Qt composition, selection and commit operations. Android's inherited
+`BaseInputConnection` implementation otherwise edits a separate Java buffer.
+Older Android versions retain the original Qt connection. The shared Qt Android
+runtime patch normalizes an explicit empty Android commit over a selection into
+one replacement range, while ordinary empty or selection-only Qt events still
+preserve text. Existing host checks cover the Java dispatch boundary, rejected
+native transactions, both selection directions, surrogate pairs and a large
+selected span. Exact-package device qualification is required; the isolated Qt
+method alone did not fix the observed Gboard Undo failure. Rebuild the locked Qt
+recipe when its patch changes; reusing an older Qt binary does not include it.
 
 The structured profile below is authoritative for this Phone checkout. The nine
 Web focus/owner lifecycle cases execute on both API 26 and API 35. The actual
@@ -962,3 +1059,11 @@ override and must reject a still-missing upstream layout fix.
 }
 ```
 <!-- android-test-profile:end -->
+
+The texture consumer returns each copied SurfaceTexture buffer immediately after
+GPU readback, and returns the initial visual-barrier drain without retaining it.
+A fresh frame encountered inside the capture interval is retained until its
+bounded deferred copy; it is not discarded just to return a buffer. This keeps
+producer ownership separate from CPU pixels already copied for the native host.
+This buffer-release candidate still requires normal device qualification without
+SurfaceFlinger or Chromium diagnostic captures, which can affect composition.

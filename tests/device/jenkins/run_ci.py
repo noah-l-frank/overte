@@ -141,6 +141,8 @@ def acceptance_status(root: Path, manifest: Path, catalog: Path, suite: str) -> 
     adapter_id = value.get("id") if isinstance(value, dict) else None
     platform = {
         "appium-android": "android",
+        "android-phone": "android",
+        "android-phone-adb": "android",
         "appium-ios": "ios",
         "android-pico-adb": "pico",
         "desktop-oculix-linux": "linux",

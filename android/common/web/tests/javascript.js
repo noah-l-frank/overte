@@ -35,17 +35,36 @@ const subframe = { window: null, top: {}, __overteEditorNative: privateDocument.
 subframe.window = subframe;
 vm.runInContext(fs.readFileSync(path.join(resources, "editor-transport.js"), "utf8"), vm.createContext(subframe));
 assert.equal(subframe.__overteEditorTransport, undefined, "subframes cannot install the editor helper");
-const states = [], events = [];
+const states = [], events = [], viewportEvents = {}, animationFrames = [];
 class Input {
     constructor(text, type = "text") { this.value = text; this.type = type; this.selectionStart = this.selectionEnd = text.length; }
     setRangeText(text, start, end) { this.value = this.value.slice(0, start) + text + this.value.slice(end); this.selectionStart = this.selectionEnd = start + text.length; }
     setSelectionRange(start, end, direction) { this.selectionStart = start; this.selectionEnd = end; this.selectionDirection = direction; }
-    getBoundingClientRect() { return { x: 1, y: 2, width: 100, height: 40 }; }
-    dispatchEvent(event) { events.push(event); }
+    getBoundingClientRect() { return this.bounds || { x: 1, y: 2, width: 100, height: 40 }; }
+    scrollIntoView(options) {
+        this.revealCount = (this.revealCount || 0) + 1;
+        this.revealOptions = options;
+        this.bounds = { ...this.getBoundingClientRect(), y: 0 };
+    }
+    addEventListener() {}
+    removeEventListener() {}
+    dispatchEvent(event) { events.push(event); return this.onEvent ? this.onEvent(event) !== false : true; }
 }
-const editor = { HTMLInputElement: Input, HTMLTextAreaElement: class extends Input {},
+class TextArea {
+    constructor(text) { Object.assign(this, new Input(text, "textarea")); }
+}
+for (const name of Object.getOwnPropertyNames(Input.prototype)) {
+    if (name !== "constructor") TextArea.prototype[name] = Input.prototype[name];
+}
+const editor = { HTMLInputElement: Input, HTMLTextAreaElement: TextArea,
+    innerWidth: 400, innerHeight: 900,
+    visualViewport: { width: 400, height: 120, offsetLeft: 0, offsetTop: 0,
+        addEventListener(name, callback) { viewportEvents['visual-' + name] = callback; } },
+    addEventListener(name, callback) { viewportEvents[name] = callback; },
+    requestAnimationFrame(callback) { animationFrames.push(callback); },
     CompositionEvent: class { constructor(type, values) { Object.assign(this, { type }, values); } },
     InputEvent: class { constructor(type, values) { Object.assign(this, { type }, values); } },
+    KeyboardEvent: class { constructor(type, values) { Object.assign(this, { type }, values); } },
     __overteEditorTransport: { editor(state) { states.push(state); } }, document: {
         activeElement: new Input("hello world"), addEventListener() {}
     } };
@@ -66,6 +85,7 @@ editor.__overteEditor.edit({ text: "bad", replaceStart: -2, replaceLength: 1 });
 assert.equal(editor.document.activeElement.value, "a😀b", "nonlocal replacement cannot split UTF-16 pair");
 editor.document.activeElement = new Input("secret", "password"); editor.__overteEditor.publish();
 assert.equal(states.at(-1).text, ""); assert.equal(states.at(-1).sensitive, true);
+assert.equal(states.at(-1).length, 6, "Only password length crosses the DOM/native boundary");
 editor.document.activeElement = new Input("a".repeat(20000)); editor.__overteEditor.publish();
 assert(states.at(-1).text.length <= 16384); assert.equal(states.at(-1).cursor, 8192);
 editor.document.activeElement = new Input("ab😀cd");
@@ -94,6 +114,58 @@ editor.__overteEditor.edit({ action: "ime", commit: "", preedit: "", replaceStar
 assert.equal(editor.document.activeElement.value, "lefQ-right", "composition cancellation restores the committed DOM text");
 editor.__overteEditor.edit({ action: "ime", commit: "", preedit: "", replaceStart: 0, replaceLength: 0, cursor: 0, selection: { start: 0, length: 3 } });
 editor.__overteEditor.publish(); assert.equal(states.at(-1).anchor, 0); assert.equal(states.at(-1).cursor, 3);
+// Regular edits and Enter share cancellation and field-state checks with IME.
+editor.document.activeElement = new Input("locked");
+editor.document.activeElement.readOnly = true;
+editor.__overteEditor.publish(); assert.equal(states.at(-1).active, false);
+editor.__overteEditor.edit({ text: "bad" });
+editor.__overteEditor.edit({ action: "ime", commit: "bad", preedit: "", replaceStart: 0, replaceLength: 0, cursor: 0 });
+assert.equal(editor.document.activeElement.value, "locked");
+editor.document.activeElement = new Input("fixed");
+editor.document.activeElement.onEvent = event => event.type !== "keydown";
+editor.__overteEditor.edit({ text: "bad" }); assert.equal(editor.document.activeElement.value, "fixed");
+editor.document.activeElement.onEvent = event => event.type !== "beforeinput";
+editor.__overteEditor.edit({ text: "bad" }); assert.equal(editor.document.activeElement.value, "fixed");
+editor.document.activeElement = new editor.HTMLTextAreaElement("line");
+editor.__overteEditor.edit({ action: "enter", shift: false });
+assert.equal(editor.document.activeElement.value, "line\n");
+assert.equal(events.at(-1).inputType, "insertLineBreak");
+const line = new Input("single"); let submitted = 0;
+line.form = { elements: [line], requestSubmit() { ++submitted; } };
+editor.document.querySelectorAll = () => [];
+editor.document.activeElement = line;
+editor.__overteEditor.edit({ action: "enter", shift: true }); assert.equal(submitted, 0);
+editor.__overteEditor.edit({ action: "enter", shift: false }); assert.equal(submitted, 1);
+line.onEvent = event => event.type !== "keydown";
+editor.__overteEditor.edit({ action: "enter", shift: false }); assert.equal(submitted, 1);
+line.onEvent = event => { if (event.type === "beforeinput") line.readOnly = true; return true; };
+editor.__overteEditor.edit({ text: "bad" }); assert.equal(line.value, "single");
+line.readOnly = false;
+line.onEvent = event => { if (event.type === "keydown") editor.document.activeElement = new Input("replacement"); return true; };
+editor.__overteEditor.edit({ text: "bad" }); assert.equal(line.value, "single");
+const hiddenEditor = new Input("kept 🙂");
+hiddenEditor.bounds = { x: 1, y: 140, width: 100, height: 40 };
+editor.document.activeElement = hiddenEditor;
+assert.equal(typeof viewportEvents.resize, "function", "Resizing the browser must reveal its active DOM editor");
+viewportEvents.resize(); viewportEvents['visual-resize']();
+assert.equal(animationFrames.length, 1, "Coalesce layout and visual viewport resize events");
+animationFrames.shift()();
+assert.equal(hiddenEditor.revealCount, 1);
+assert.equal(hiddenEditor.revealOptions.block, "nearest");
+assert.equal(hiddenEditor.value, "kept 🙂");
+assert.equal(editor.document.activeElement, hiddenEditor);
+viewportEvents.resize(); animationFrames.shift()();
+assert.equal(hiddenEditor.revealCount, 1, "Do not scroll an already visible editor");
+const privateEditor = new Input("invented password", "password");
+privateEditor.bounds = { x: 1, y: 140, width: 100, height: 40 };
+editor.document.activeElement = privateEditor;
+viewportEvents.resize(); animationFrames.shift()();
+assert.equal(privateEditor.revealCount, 1);
+assert.equal(states.at(-1).sensitive, true);
+assert.equal(states.at(-1).text, "", "Revealing a password must retain the existing privacy boundary");
+privateEditor.readOnly = true; privateEditor.bounds.y = 140;
+viewportEvents.resize(); animationFrames.shift()();
+assert.equal(privateEditor.revealCount, 1, "Do not act on a read-only editor");
 if (process.argv[2]) {
     const messages = [], client = { __overteNative: { postMessage(data) { messages.push(JSON.parse(data)); } }, console };
     client.window = client; client.top = client;

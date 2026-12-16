@@ -48,6 +48,9 @@
 #include <QtMultimedia/QAudioInput>
 #include <QtMultimedia/QAudioOutput>
 #include <QtCore/QCoreApplication>
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include <QDateTime>
+#endif
 #include <QtCore/QEvent>
 
 #include <shared/QtHelpers.h>
@@ -1744,11 +1747,77 @@ bool AudioClient::recordedVoiceTestInputAvailable() const {
 }
 
 void AudioClient::publishRecordedVoiceTestStatus(const QString& phase, const QString& error) {
-    emit recordedVoiceTestStatusChanged({ { "phase", phase }, { "error", error },
+    const QVariantMap status { { "phase", phase }, { "error", error },
         { "capturedBytes", static_cast<qint64>(_recordedVoiceTest.capturedBytes()) },
         { "playedBytes", static_cast<qint64>(_recordedVoiceTest.playedBytes()) },
-        { "totalBytes", _recordedVoiceTestLimit } });
+        { "totalBytes", _recordedVoiceTestLimit } };
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    static const bool testLaunch = QCoreApplication::arguments().contains("--testScript");
+    if (testLaunch) {
+        _e2eRecordedVoiceEvent = status;
+        _e2eRecordedVoiceEvent["schemaVersion"] = 1;
+        _e2eRecordedVoiceEvent["eventSequence"] = static_cast<qulonglong>(++_e2eRecordedVoiceSequence);
+        _e2eRecordedVoiceEvent["publishedEpochMs"] = QDateTime::currentMSecsSinceEpoch();
+        if (_e2eRecordedVoiceHistory.size() < 64) { _e2eRecordedVoiceHistory.append(_e2eRecordedVoiceEvent); }
+        else { _e2eRecordedVoiceHistoryComplete = false; }
+        _e2eRecordedPreview.event(_e2eRecordedVoiceEvent);
+    }
+#endif
+    emit recordedVoiceTestStatusChanged(status);
 }
+
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+QVariantMap AudioClient::featureRecordedVoiceObservation() const {
+    if (QThread::currentThread() != thread() || !QCoreApplication::arguments().contains("--testScript")) { return {}; }
+    return {{"active", _recordedVoiceTestActive},
+        {"capturedBytes", static_cast<qint64>(_recordedVoiceTest.capturedBytes())},
+        {"playedBytes", static_cast<qint64>(_recordedVoiceTest.playedBytes())},
+        {"frameBytes", _outputFormat.bytesPerFrame()}, {"sampleRate", _outputFormat.sampleRate()},
+        {"channels", _outputFormat.channelCount()}, {"event", _e2eRecordedVoiceEvent},
+        {"historyVersion", 1}, {"cycle", static_cast<qulonglong>(_e2eRecordedVoiceCycle)},
+        {"startedEpochMs", _e2eRecordedVoiceStarted}, {"captureSampleRate", _e2eRecordedVoiceCaptureRate},
+        {"captureChannels", _e2eRecordedVoiceCaptureChannels}, {"historyComplete", _e2eRecordedVoiceHistoryComplete},
+        {"events", _e2eRecordedVoiceHistory}};
+}
+
+QVariantMap AudioClient::featureRecordedVoiceEvidence() const {
+    if (QThread::currentThread() != thread() || !QCoreApplication::arguments().contains("--testScript")) { return {}; }
+    return _e2eRecordedPreview.snapshot();
+}
+
+void AudioClient::releaseFeatureRecordedVoiceEvidence() {
+    if (QThread::currentThread() == thread() && QCoreApplication::arguments().contains("--testScript")) {
+        _e2eRecordedPreview.clear();
+    }
+}
+#if defined(ANDROID_APP_PHONE_INTERFACE)
+QVariantMap AudioClient::phoneAudioFixtureObservation() const {
+    if (QThread::currentThread() != thread() || !QCoreApplication::arguments().contains("--testScript")) { return {}; }
+    auto value = _e2ePhoneAudioInput.snapshot();
+    value["inputAvailable"] = recordedVoiceTestInputAvailable();
+    value["lifecycleRunning"] = _audioLifecycleRunning;
+    value["paused"] = _audioPaused;
+    value["muted"] = _isMuted;
+    value["preview"] = featureRecordedVoiceObservation();
+    return value;
+}
+bool AudioClient::armPhoneAudioFixture(const QByteArray& pcm, const QVariantMap& receipt) {
+    if (QThread::currentThread() != thread() || !QCoreApplication::arguments().contains("--testScript")
+            || _recordedVoiceTestActive || !_audioLifecycleRunning || _audioPaused || !recordedVoiceTestInputAvailable()
+            || _inputFormat.sampleSize() != 16 || _inputFormat.sampleType() != QAudioFormat::SignedInt
+            || _inputFormat.byteOrder() != QAudioFormat::LittleEndian
+            || _inputFormat.sampleRate() < 8000 || _inputFormat.sampleRate() > 48000
+            || _inputFormat.channelCount() < 1 || _inputFormat.channelCount() > 2) { return false; }
+#if defined(OVERTE_E2E_VOICE_TESTS)
+    if (_voiceTestInputEnabled) { return false; }
+#endif
+    return _e2ePhoneAudioInput.arm(pcm, receipt);
+}
+void AudioClient::releasePhoneAudioFixture() {
+    if (QThread::currentThread() == thread() && QCoreApplication::arguments().contains("--testScript")) { _e2ePhoneAudioInput.clear(); }
+}
+#endif
+#endif
 
 void AudioClient::finishRecordedVoiceTest(const QString& phase, const QString& error) {
     _recordedVoiceTestActive = false;
@@ -1791,6 +1860,23 @@ void AudioClient::startRecordedVoiceTest() {
     _recordedVoiceTest.reset();
     _recordedVoiceTestLimit = 0;
     QString error;
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    if (QCoreApplication::arguments().contains("--testScript")) {
+        // Metadata begins only on a real normal Start attempt, never on a
+        // read/release request. Keep it after releasing private PCM so that a
+        // terminal product status cannot be mistaken for a fresh idle state.
+        ++_e2eRecordedVoiceCycle;
+        _e2eRecordedVoiceStarted = QDateTime::currentMSecsSinceEpoch();
+        _e2eRecordedVoiceCaptureRate = _outputFormat.sampleRate();
+        _e2eRecordedVoiceCaptureChannels = _outputFormat.channelCount();
+        _e2eRecordedVoiceHistory.clear();
+        _e2eRecordedVoiceHistoryComplete = true;
+        const auto cycle = _e2eRecordedPreview.begin(_outputFormat);
+        QTimer::singleShot(30000, this, [this, cycle] {
+            if (_e2eRecordedPreview.cycle() == cycle) { _e2eRecordedPreview.clear(); }
+        });
+    }
+#endif
     if (_isMuted) { error = "microphone-muted"; }
     else if (!_audioLifecycleRunning || _audioPaused) { error = "audio-inactive"; }
     else if (_shouldEchoLocally) { error = "live-echo-enabled"; }
@@ -1943,8 +2029,17 @@ void AudioClient::handleLocalEchoAndReverb(QByteArray& inputByteArray) {
     // remainder instead of dropping it and introducing a discontinuity.
     if (_recordedVoiceTestActive) {
         if (!_recordedVoiceTest.finished()) {
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+            const auto capturedBefore = _recordedVoiceTest.capturedBytes();
+#endif
             const auto testOutput = _recordedVoiceTest.process(outputBytes->constData(),
                 outputBytes->size(), static_cast<std::size_t>(_recordedVoiceTestLimit), true);
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+            const auto capturedAfter = _recordedVoiceTest.capturedBytes();
+            if (capturedAfter >= capturedBefore) {
+                _e2eRecordedPreview.input(outputBytes->constData(), static_cast<qint64>(capturedAfter - capturedBefore));
+            }
+#endif
             if (_recordedVoiceTest.playing() && !_recordedVoiceTest.hasSignal()) {
                 finishRecordedVoiceTest("error", "no-microphone-signal");
                 return;
@@ -1976,6 +2071,9 @@ void AudioClient::handleLocalEchoAndReverb(QByteArray& inputByteArray) {
         const qint64 bytesWritten = _loopbackOutputDevice->write(
             _loopbackPendingAudio.constData(), bytesToWrite);
         if (bytesWritten > 0) {
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+            if (_recordedVoiceTestActive) { _e2eRecordedPreview.sink(_loopbackPendingAudio.constData(), bytesWritten); }
+#endif
             _loopbackPendingAudio.remove(0, static_cast<int>(bytesWritten));
         } else if (bytesWritten < 0) {
             if (_recordedVoiceTestActive) {
@@ -2228,6 +2326,9 @@ void AudioClient::handleAudioInput(QByteArray& audioBuffer) {
         emitAudioPacket(encodedBuffer.data(), encodedBuffer.size(), _outgoingAvatarAudioSequenceNumber, _isStereoInput,
                         audioTransform, avatarBoundingBoxCorner, avatarBoundingBoxScale,
                         packetType, _selectedCodecName);
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+        _e2ePhoneAudioInput.emitted(encodedBuffer.size(), packetType == PacketType::SilentAudioFrame, _selectedCodecName);
+#endif
         _stats.sentPacket();
     }
 }
@@ -2288,6 +2389,12 @@ void AudioClient::drainAndroidAudioInput() {
 #endif
 
 void AudioClient::processMicAudioInput(QByteArray& inputByteArray) {
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+    if (QCoreApplication::arguments().contains("--testScript")) {
+        _e2ePhoneAudioInput.replace(inputByteArray, _inputFormat.sampleRate(), _inputFormat.channelCount(),
+            _recordedVoiceTestActive && _e2eRecordedVoiceEvent.value("phase").toString() == "capturing", _e2eRecordedVoiceCycle);
+    }
+#endif
 #if defined(OVERTE_E2E_VOICE_TESTS)
     if (_voiceTestInputEnabled) { ++_voiceTestMicCallbacks; }
 #endif
