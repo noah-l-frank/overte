@@ -169,9 +169,9 @@ class EmoteRoleTests(unittest.TestCase):
             reopened=PhoneEmoteRole(run,'primary',POLICY);value=reopened.read(1)
             self.assertEqual(2,value['sequence']);self.assertGreater(value['capturedEpochMs'],old['capturedEpochMs'])
 
-    def publication_server(self):
+    def publication_server(self, *, adapter_token=None):
         reader,actor=secrets.token_hex(32),secrets.token_hex(32)
-        server=make_server(reader,actor);server.journal=self.model.journal
+        server=make_server(reader,actor,adapter_token=adapter_token);server.journal=self.model.journal
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
         def close():
             server.shutdown();server.server_close();thread.join(2);self.assertFalse(thread.is_alive())

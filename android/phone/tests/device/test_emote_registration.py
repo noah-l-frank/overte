@@ -24,12 +24,12 @@ class EmoteRegistrationTests(unittest.TestCase):
     def adapter(self):
         setup=test_account_fixture_launch.AccountFixtureLaunchTests();setup.setUp();self.addCleanup(setup.doCleanups);return setup.f
 
-    def configuration(self):
+    def configuration(self, *, adapter_token='d'*64):
         root=self.model.root;settings=root/'emote-adapter-settings.json';access=root/'adapter-access.json'
         value=dict(emoteAdapterConfigurationVersion=1,imageExtent=[1000,750],markerRoi=[20,20,180,60],
             imagePolicy=deepcopy(POLICY),admissionPolicy=deepcopy(ADMISSION))
         for path,item in [(settings,value),(access,dict(fixtureAdapterAccessVersion=1,
-                fixtureUrl=self.model.client.url,adapterToken='d'*64))]:
+                fixtureUrl=self.model.client.url,adapterToken=adapter_token))]:
             store=PrivateFeatureState(path);store.write(item,store.read())
         return dict(OVERTE_PHONE_FEATURE_EMOTES='1',OVERTE_PHONE_EMOTE_CONFIGURATION=str(settings),
             OVERTE_DEVICE_ARTIFACT_DIR=str(root),OVERTE_E2E_FEATURE_FIXTURE_URL=self.model.client.url,

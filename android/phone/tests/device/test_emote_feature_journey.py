@@ -1,12 +1,14 @@
-"""Common v17 Emote composition over synthetic target IO and real owner code.
+"""Common v18 Emote composition over synthetic target IO and real owner code.
 
 The toy native timer and renderer supply actual model state, not scenario
 assertions. This checks adapter/test composition only, never Android behavior.
 """
 # Copyright 2026 Overte contributors.
 # SPDX-License-Identifier: Apache-2.0
+from functools import partial
 import io
 import os
+import secrets
 import unittest
 from unittest.mock import patch
 
@@ -16,6 +18,7 @@ import test_emote_registration
 import test_emote_role
 import test_feature_adapters as bound
 from feature_journeys.engine import Journey
+from feature_journeys.phase_fixture import PhaseFixtureReader
 from feature_journeys.scenarios import SCENARIOS
 from feature_journeys.witness import Journal
 from overte_phone_emote_actor import PhoneEmoteActor
@@ -66,8 +69,28 @@ class EmoteFeatureJourneyTests(unittest.TestCase):
         self.model.journal=Journal(lambda:self.model.epoch)
         with patch('feature_journeys.witness.secrets.token_hex',return_value=RUN):self.model.journal.register('emotes')
 
+    def test_adapter_reads_active_and_retired_phases_only_with_its_own_credential(self):
+        token=secrets.token_hex(32)
+        _server,reader,_actor=self.publication_server(adapter_token=token)
+        adapter=self.adapter().adapter
+        self.model.journal.activate(RUN,'a'*32,'baseline',{})
+        def phase():
+            return PhaseFixtureReader(adapter._feature_fixture_client(),RUN,'emotes',
+                                      epoch_ms=lambda:self.model.epoch)
+        with patch.dict(os.environ,self.configuration(adapter_token=token)):
+            admitted=phase()
+            self.assertTrue(admitted.status()['active'])
+            reader.request('/runs/'+RUN,method='DELETE')
+            self.assertFalse(admitted.status()['active'])
+        with patch.dict(os.environ,self.configuration(adapter_token=secrets.token_hex(32))):
+            with self.assertRaises(ValueError):
+                phase().status()
+
     def test_complete_common_journey_uses_normal_inputs_original_files_and_independent_actor(self):
-        m=self.model;server,reader,client=self.publication_server();actor=PhoneEmoteActor(self.actor_run(client),POLICY)
+        m=self.model
+        adapter_token=secrets.token_hex(32)
+        server,reader,client=self.publication_server(adapter_token=adapter_token)
+        actor=PhoneEmoteActor(self.actor_run(client),POLICY)
         registered=self.adapter();reports=[]
         def invoke(operation,call):
             value=registered.adapter.invoke(bound.SELECTOR,operation,call)
@@ -77,7 +100,12 @@ class EmoteFeatureJourneyTests(unittest.TestCase):
             witness=lambda:reader.request('/runs/'+RUN),activate=lambda ticket,verb='baseline',inputs=None:m.journal.activate(RUN,ticket,verb,inputs),
             read_artifact=lambda name:(m.root/name).read_bytes(),image_policy=dict(screen=POLICY),continuity=lambda *_args:None,
             monotonic=lambda:m.clock,epoch_ms=lambda:m.epoch,sleep=m.sleep,report=reports.append)
-        with patch.dict(os.environ,self.configuration()),patch.object(registered.adapter,'_emote_feature',side_effect=lambda *_args,**_kwargs:self.feature()):
+        # Cleanup reads the fixture through the adapter's own read-only role.
+        # Match the journal's model clock while retaining real HTTP and monotonic bounds.
+        dispatch_reader=partial(PhaseFixtureReader,epoch_ms=lambda:m.epoch)
+        with (patch.dict(os.environ,self.configuration(adapter_token=adapter_token)),
+              patch('overte_phone_feature_dispatch.PhaseFixtureReader',dispatch_reader),
+              patch.object(registered.adapter,'_emote_feature',side_effect=lambda *_args,**_kwargs:self.feature())):
             journey.execute()
         self.assertTrue(reports[0]['sequenceCompleted']);self.assertFalse(reports[0]['deviceAcceptance'])
         self.assertEqual({'Sit1','Sit2','Sit3'},journey.sit_variants)
