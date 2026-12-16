@@ -127,6 +127,50 @@ class PhoneFeatureBuildFlagTests(unittest.TestCase):
             self.assertEqual(0,result.returncode,result.stderr)
             return json.loads(result.stdout)
 
+    def test_qt_resource_selection_isolates_release_debug_emulator_and_cached_flags(self):
+        original=block(SOURCE.read_text(),'RESOURCES')
+        with tempfile.TemporaryDirectory(prefix='rcc-',dir=self.build) as directory:
+            stage=Path(directory)
+            script=stage/'resource-selection.groovy'
+            script.write_text("""
+def nativeRoot = new File('.cxx')
+def nativeMode = 'RelWithDebInfo'
+def phoneTargetAbi = 'arm64-v8a'
+def featureMode = 'OFF'
+def voiceMode = 'OFF'
+""" + original + """
+def bundle = { mode, hash, abi, feature, voice ->
+    def dir = new File(nativeRoot, "$mode/$hash/$abi")
+    dir.mkdirs()
+    new File(dir, 'CMakeCache.txt').text = "OVERTE_E2E_FEATURE_TESTS:BOOL=$feature\\nOVERTE_E2E_VOICE_TESTS:BOOL=$voice\\n"
+    def result = new File(dir, 'android/phone/apps/phoneInterface/libraries/interface/resources.rcc')
+    result.parentFile.mkdirs()
+    result.text = hash
+    result
+}
+def release = bundle(nativeMode, 'release', phoneTargetAbi, 'OFF', 'OFF')
+def debug = bundle('Debug', 'hooks', phoneTargetAbi, 'ON', 'ON')
+def normal = bundle('Debug', 'ordinary', phoneTargetAbi, 'OFF', 'OFF')
+def emulator = bundle('Debug', 'emulator', 'x86_64', 'OFF', 'OFF')
+def stale = bundle(nativeMode, 'stale', phoneTargetAbi, 'OFF', 'ON')
+def missing = new File(nativeRoot, 'RelWithDebInfo/old/arm64-v8a/android/resources.rcc')
+def candidates = [debug, normal, emulator, stale, missing, release]
+assert candidates.findAll(matchesNativeResources) == [release]
+nativeMode = 'Debug'
+assert candidates.findAll(matchesNativeResources) == [normal]
+featureMode = 'ON'
+assert candidates.findAll(matchesNativeResources).isEmpty()
+voiceMode = 'ON'
+assert candidates.findAll(matchesNativeResources) == [debug]
+featureMode = voiceMode = 'OFF'
+phoneTargetAbi = 'x86_64'
+assert candidates.findAll(matchesNativeResources) == [emulator]
+""")
+            result=subprocess.run([str(self.java),'-Dgroovy.grape.enable=false','-cp',
+                os.pathsep.join(map(str,self.jars)),'groovy.ui.GroovyMain',str(script)],
+                cwd=stage,text=True,capture_output=True,timeout=30)
+            self.assertEqual(0,result.returncode,result.stderr)
+
     def test_original_gradle_environment_loader_exposes_exact_wrapper_property_and_rejects_bad_value(self):
         for value,accepted in [('ON',True),('OFF',True),('on',False),('',False)]:
             with self.subTest(value=value):
