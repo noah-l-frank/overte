@@ -100,6 +100,17 @@ class PhoneSelectionTests(unittest.TestCase):
         self.assertEqual(plan['moduleIds'].count('domain-enter'), 1)
         self.assertEqual(plan['moduleIds'].count('text-input'), 1)
 
+    def test_parity_journeys_keep_all_gates_and_only_the_fourteen_scenarios(self):
+        plan = selection.select_plan(self.index, 'parity-journeys')
+        full = self.index['plans']['all-features']
+        self.assertEqual(plan['setupModuleIds'], full['setupModuleIds'])
+        expected = {area['suite'] for area in self.index['featureAreas']}
+        self.assertEqual(len(expected), 14)
+        self.assertEqual(plan['moduleIds'], full['setupModuleIds'] +
+                         [name for name in full['moduleIds'] if name in expected])
+        self.assertEqual(len(plan['moduleIds']), 29)
+        self.assertNotIn('domain-enter', plan['moduleIds'])
+
     def test_single_test_and_single_setup_are_explicit_without_expanding_an_area(self):
         plan = self.index['plans']['single-test:feature-world-navigation']
         self.assertEqual(plan['moduleIds'], ['launch-smoke', 'feature-world-navigation-required', 'feature-world-navigation'])

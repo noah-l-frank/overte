@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 JOB = 'overte-pixel6a'
 AGENT = 'overte-device-pixel6a'
 RESOURCE = 'android-device-01'
-SCOPES = ['readiness', 'baseline', 'feature-area', 'single-test', 'all-features']
+SCOPES = ['readiness', 'baseline', 'feature-area', 'single-test', 'all-features', 'parity-journeys']
 MAX_INDEX_BYTES = 2 * 1024 * 1024
 CHUNK_BYTES = 12000
 IDENTIFIER = re.compile(r'[a-z][a-z0-9-]{0,95}\Z')
@@ -51,7 +51,7 @@ def validate_index(index):
     _need(type(tests) is list and 1 <= len(tests) <= 256 and len(set(tests)) == len(tests)
           and all(type(item) is str and IDENTIFIER.fullmatch(item) for item in tests)
           and 'domain-enter' in tests, 'Invalid registered single-test membership')
-    expected = {'readiness', 'baseline', 'all-features'} | {'feature-area:' + v for v in ids} | {'single-test:' + v for v in tests}
+    expected = {'readiness', 'baseline', 'all-features', 'parity-journeys'} | {'feature-area:' + v for v in ids} | {'single-test:' + v for v in tests}
     _need(type(index['plans']) is dict and set(index['plans']) == expected,
           'Incomplete or foreign precomputed selection plans')
     for key, plan in index['plans'].items():

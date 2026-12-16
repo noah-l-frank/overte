@@ -13,10 +13,16 @@ The job parameters are:
 | Parameter | Values and default |
 | --- | --- |
 | `EXECUTION` | `plan` (default), `live` |
-| `TEST_SCOPE` | `readiness` (default), `baseline`, `feature-area`, `single-test`, `all-features` |
+| `TEST_SCOPE` | `readiness` (default), `baseline`, `feature-area`, `single-test`, `all-features`, `parity-journeys` |
 | `FEATURE_AREA` | The fourteen catalog area IDs; `world-navigation` is first/default. Used for `feature-area`. |
 | `TEST_CASE` | Catalog module IDs; `domain-enter` is first/default. Used for `single-test`. |
 | `FAILURE_POLICY` | `debug-hold` only |
+
+The `parity-journeys` scope runs launch, all fourteen prerequisites, then the
+fourteen feature journeys in catalog order. Use `all-features` to include
+foundation modules as well. The deployed lab has an additional diagnostic,
+`qualify-lifecycle-image-policy`. Its implementation is outside this catalog
+and it provides no feature acceptance evidence.
 
 Missing parameter values use those declared defaults. Empty, malformed,
 foreign, or injected values fail closed. The UI always submits area and case;

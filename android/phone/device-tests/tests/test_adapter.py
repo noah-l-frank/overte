@@ -280,6 +280,14 @@ class AndroidPhoneAdapterTest(unittest.TestCase):
             self.assertNotIn("input.jump", capabilities)
             self.assertNotIn("input.fly", capabilities)
 
+    def test_jenkins_entrypoint_rejects_non_phone_suites_before_execution(self):
+        result = subprocess.run(
+            [sys.executable, str(JENKINS_CI), "run-suite"],
+            env=self.environment | {"OVERTE_CI_SUITE": "e2e-core"},
+            text=True, capture_output=True, check=False)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("Unsupported Android Phone suite", result.stderr)
+
     def test_description_does_not_persist_selector(self):
         result = self.call("describe", "--target", "private-phone")
         self.assertEqual(0, result.returncode, result.stderr)
@@ -682,7 +690,7 @@ class AndroidPhoneAdapterTest(unittest.TestCase):
         self.assertIn('"asset-smoke"', helper)
         self.assertIn('"sound-smoke"', helper)
         self.assertIn('"vertical-locomotion"', helper)
-        self.assertIn("helper.SUITES.update(PHONE_SUITES)", helper)
+        self.assertIn("helper.checked_suite(", helper)
         self.assertNotIn("android/vr", helper)
         self.assertNotIn("appium", helper)
 

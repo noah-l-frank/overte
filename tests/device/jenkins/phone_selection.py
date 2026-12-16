@@ -18,7 +18,7 @@ if str(DEVICE_ROOT) not in sys.path:
 from contracts import load_capability_registry, validate_capabilities, validate_identifier
 from feature_journeys.scenarios import FOUNDATIONS, SCENARIOS
 
-SCOPES = ('readiness', 'baseline', 'feature-area', 'single-test', 'all-features')
+SCOPES = ('readiness', 'baseline', 'feature-area', 'single-test', 'all-features', 'parity-journeys')
 QUALIFICATION = {'source': 'registered', 'device': 'not-qualified-for-this-run'}
 
 
@@ -158,6 +158,11 @@ def build_index(catalog_path):
     setup = [identifier for identifier in all_selected if identifier in setup_ids]
     require(set(setup) == setup_ids, 'PHONE_SELECTION_ALL_FEATURE_GATES_MISSING')
     plans['all-features'] = plan('all-features', 'all-features', all_selected, setup)
+    # Keep catalog order and the full setup prefix. Foundation modules are
+    # covered separately by all-features and the individual area plans.
+    journeys = {area['suite'] for area in areas}
+    parity = [name for name in all_selected if name in setup_ids or name in journeys]
+    plans['parity-journeys'] = plan('parity-journeys', 'parity-journeys', parity, setup)
     return {'schemaVersion': 1, 'catalogSha256': catalog_sha, 'scopes': list(SCOPES),
             'featureAreas': areas, 'singleTests': list(by_id), 'plans': plans}
 
