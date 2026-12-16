@@ -94,6 +94,195 @@
     // the actual loaded address, rather than losing the reload confirmation.
     var lastSceneCommandId = reloadCommandIdFromAddress(location.href);
     var sampleSequence = 0;
+    // Private read-only diagnostic for normal Running Scripts row identity.
+    // Actual execution is still judged by the independent fixture journal.
+    var normalFeatureInstance = String(Uuid.generate()).replace(/[{}-]/g, "").toLowerCase();
+    var normalFeatureSequence = 0;
+    var lastChatObservationCommand="";
+    function validChatObservationCommand(command) {
+        return command && command.schemaVersion===1 && command.action==="feature-chat-observe"
+            && /^(?:ios-)?[0-9a-f]{32}$/.test(String(command.commandId))
+            && /^[0-9a-f]{32}$/.test(String(command.runId))
+            && /^(observe|inspect|retire)$/.test(String(command.operation))
+            && objectKeysMatch(command,["schemaVersion","commandId","action","operation","runId"]);
+    }
+
+
+    var lastNormalFeatureRequest = "";
+    var lastNativeFeatureRequest = "";
+    var nativeFeatureTimer = null;
+    var lastAccountProbeCommand = "";
+    var lastPrivateLoginInputCommand = "";
+    var lastAccountOriginCommand = "";
+    var accountProbeTimer = null;
+    var lastRecordedPreviewRequest = "";
+    var lastWorldRenderRequest = "";
+    var lastWorldRenderStorageCommand = "";
+    var lastWorldRenderReceiptCommand = "";
+    var worldRenderTimer = null;
+    function saveWorldRenderObservation(requestId, remaining) {
+        if (requestId !== lastWorldRenderRequest) { return; }
+        if (remaining === undefined) { remaining = 50; }
+        var value = {schemaVersion: 1, requestId: requestId, available: false};
+        try {
+            if (typeof Test.featureWorldRenderCapture === "function") {
+                var original = Test.featureWorldRenderCapture(requestId);
+                if (original && original.requestId === requestId && original.pending === true) {
+                    if (remaining > 0) {
+                        worldRenderTimer = Script.setTimeout(function () {
+                            if (requestId !== lastWorldRenderRequest) { return; }
+                            worldRenderTimer = null;
+                            saveWorldRenderObservation(requestId, remaining - 1);
+                        }, 50);
+                        return;
+                    }
+                } else if (original && original.requestId === requestId) { value = original; }
+            }
+        } catch (_worldRenderReadError) { /* Missing acquisition is never a frame. */ }
+        Test.saveObject(value, "world-render-observation.json");
+    }
+    var lastScriptSourceRequest = "";
+    var lastProcessPresenceRequest = "";
+    var lastScriptFilesRequest = "";
+    function saveScriptSourceObservation(requestId) {
+        var value = {schemaVersion: 1, requestId: requestId, available: false};
+        try {
+            if (typeof Test.featureScriptObservation === "function") {
+                var native = Test.featureScriptObservation(requestId);
+                if (native && native.requestId === requestId) { value = native; }
+            }
+        } catch (_scriptSourceReadError) { /* Missing native source cannot qualify execution. */ }
+        Test.saveObject(value, "feature-script-observation.json");
+    }
+    function saveRecordedPreviewObservation(requestId, action) {
+        var value = {schemaVersion: 1, requestId: requestId, available: false};
+        try {
+            var hook = action === "feature-recorded-audio-release" ? Test.releaseFeatureRecordedVoiceEvidence
+                : action === "feature-recorded-audio-files" ? Test.featureRecordedVoiceFiles : Test.featureRecordedVoiceEvidence;
+            if (typeof hook === "function") {
+                var native = hook.call(Test, requestId);
+                if (native && native.requestId === requestId) { value = native; }
+            }
+        } catch (_recordedPreviewReadError) { /* Missing source is never a feature result. */ }
+        Test.saveObject(value, "recorded-preview-observation.json");
+    }
+    function validPrivateLoginInputCommand(command) {
+        return command && command.schemaVersion === 1 && command.action === "feature-private-login-input"
+            && typeof command.commandId === "string" && /^ios-[0-9a-f]{32}$/.test(command.commandId)
+            && typeof command.runId === "string" && /^[0-9a-f]{32}$/.test(command.runId)
+            && typeof command.inputId === "string" && /^[0-9a-f]{32}$/.test(command.inputId)
+            && /^(inspect|reserve|deliver|retire)$/.test(String(command.operation))
+            && objectKeysMatch(command,["schemaVersion","commandId","action","operation","runId","inputId"]);
+    }
+    function validAccountOriginCommand(command) {
+        return command && command.schemaVersion === 1 && command.action === "feature-account-origin"
+            && /^(?:ios-)?[0-9a-f]{32}$/.test(String(command.commandId))
+            && /^[0-9a-f]{32}$/.test(String(command.runId)) && /^[0-9a-f]{32}$/.test(String(command.instance))
+            && /^[0-9a-f]{64}$/.test(String(command.ownerToken)) && /^(stage|observe|release)$/.test(String(command.operation))
+            && (command.operation !== "stage" || (typeof command.origin === "string" && command.origin.length <= 1024))
+            && objectKeysMatch(command,command.operation === "stage"
+                ? ["schemaVersion","commandId","action","operation","runId","ownerToken","instance","origin"]
+                : ["schemaVersion","commandId","action","operation","runId","ownerToken","instance"]);
+    }
+    function validAccountProbeCommand(command) {
+        return command && command.schemaVersion === 1 && command.action === "feature-account-probe"
+            && /^(?:ios-)?[0-9a-f]{32}$/.test(String(command.commandId))
+            && /^(?:ios-)?[0-9a-f]{32}$/.test(String(command.requestId))
+            && /^ios-/.test(command.commandId) === /^ios-/.test(command.requestId)
+            && /^[0-9a-f]{32}$/.test(String(command.runId)) && /^[0-9a-f]{32}$/.test(String(command.ticket))
+            && /^(read|release|inspect)$/.test(String(command.operation))
+            && (command.operation === "read" ? command.commandId === command.requestId : command.commandId !== command.requestId)
+            && objectKeysMatch(command,["schemaVersion","commandId","action","operation","requestId","runId","ticket"]);
+    }
+    function saveAccountProbe(command, remaining) {
+        if (command.commandId !== lastAccountProbeCommand) { return; }
+        if (remaining === undefined) { remaining = 50; }
+        var value = {schemaVersion:1,requestId:command.requestId,commandId:command.commandId,available:false};
+        try {
+            if (typeof Test.featureAccountProbe === "function") {
+                var original = Test.featureAccountProbe(command);
+                if (original && original.requestId === command.requestId && original.pending === true
+                        && command.operation === "read" && remaining > 0) {
+                    accountProbeTimer = Script.setTimeout(function () {
+                        if (command.commandId !== lastAccountProbeCommand) { return; }
+                        accountProbeTimer = null; saveAccountProbe(command,remaining-1);
+                    },50);
+                    return;
+                }
+                if (original && original.commandId === command.commandId && original.requestId === command.requestId
+                        && original.pending !== true && original.probeVersion === 1) { value = original; }
+            }
+        } catch (_accountProbeError) { /* A missing HTTP/native result cannot establish authority. */ }
+        Test.saveObject(value,"feature-account-probe.json");
+    }
+    function saveNativeFeatureObservation(requestId, remaining) {
+        if (requestId !== lastNativeFeatureRequest) { return; }
+        if (remaining === undefined) { remaining = 50; }
+        var value = {schemaVersion: 1, requestId: requestId, available: false};
+        try {
+            if (typeof Test.featureNativeObservation === "function") {
+                var native = Test.featureNativeObservation(requestId);
+                if (native && native.requestId === requestId && native.pending === true) {
+                    if (remaining > 0) {
+                        nativeFeatureTimer = Script.setTimeout(function () {
+                            if (requestId !== lastNativeFeatureRequest) { return; }
+                            nativeFeatureTimer = null;
+                            saveNativeFeatureObservation(requestId, remaining - 1);
+                        }, 50);
+                        return;
+                    }
+                } else if (native && native.requestId === requestId) { value = native; }
+            }
+        } catch (_nativeFeatureReadError) { /* An unavailable native read is not success. */ }
+        Test.saveObject(value, "feature-native-observation.json");
+    }
+    function saveNormalFeatureObservation(now, sequence, includeEntities, requestId) {
+        var observation = {schemaVersion: 1, instance: normalFeatureInstance,
+            sampleSequence: sequence, sampleEpochMs: now, complete: false, scripts: []};
+        if (typeof requestId === "string") { observation.requestId = requestId; }
+        try {
+            var running = ScriptDiscoveryService.getRunning();
+            if (Array.isArray(running) && running.length <= 128) {
+                running.forEach(function (row) {
+                    if (typeof row.url !== "string" || typeof row.path !== "string"
+                            || !row.url.length || !row.path.length
+                            || row.url.length > 4096 || row.path.length > 4096) {
+                        throw new Error("invalid-native-script-row");
+                    }
+                    observation.scripts.push({url: row.url, path: row.path});
+                });
+                // Preserve the service's real order. The input adapter performs
+                // the same explicit sorting as TabletRunningScripts.qml.
+                observation.complete = true;
+            }
+        } catch (_normalFeatureError) {
+            observation.scripts = [];
+        }
+        if (includeEntities === true) {
+          observation.avatarEntities = [];
+          observation.entitiesComplete = false;
+          try {
+            var ids = Entities.findEntities(MyAvatar.position, 64);
+            if (!Array.isArray(ids) || ids.length > 4096) { throw new Error("entity-query-budget"); }
+            var me = String(MyAvatar.sessionUUID).replace(/[{}-]/g, "").toLowerCase();
+            var self = String(MyAvatar.SELF_ID).replace(/[{}-]/g, "").toLowerCase();
+            ids.forEach(function (id) {
+                var properties = Entities.getEntityProperties(id, ["name", "type", "entityHostType", "owningAvatarID"]);
+                var owner = String(properties.owningAvatarID || "").replace(/[{}-]/g, "").toLowerCase();
+                if (properties.entityHostType === "avatar" && owner.length === 32
+                        && owner !== "00000000000000000000000000000000" && (owner === me || owner === self)) {
+                    observation.avatarEntities.push({id: String(id), name: String(properties.name || ""),
+                        type: String(properties.type)});
+                }
+            });
+            if (observation.avatarEntities.length > 256) { throw new Error("owned-entity-budget"); }
+            observation.entitiesComplete = true;
+          } catch (_entityReadError) {
+            observation.avatarEntities = [];
+          }
+        }
+        Test.saveObject(observation, "normal-feature-observation.json");
+    }
     var phoneTouchHistory = [];
     var orientationHistory = [];
     var verticalObservationPrevious = null;
@@ -830,6 +1019,283 @@
     }
 
     function applyClientCommand(command) {
+        if (command && command.action === "feature-navigation-replies") {
+            if (command.schemaVersion === 1 && typeof command.commandId === "string"
+                    && /^(?:ios-)?[0-9a-f]{32}$/.test(command.commandId)
+                    && command.commandId.length === (command.commandId.indexOf("ios-") === 0 ? 36 : 32)
+                    && typeof command.runId === "string" && command.runId.length === 32 && /^[0-9a-f]{32}$/.test(command.runId)
+                    && objectKeysMatch(command,["schemaVersion","commandId","action","runId"])) {
+                var navigationReplies={navigationReplyVersion:1,commandId:command.commandId,status:"unavailable"};
+                try {
+                    if (typeof Test.featureNavigationReplies === "function") {
+                        var originalNavigationReplies=Test.featureNavigationReplies(command);
+                        if (originalNavigationReplies && originalNavigationReplies.commandId === command.commandId) { navigationReplies=originalNavigationReplies; }
+                    }
+                } catch (_navigationReplyError) { /* Missing original provenance is not an empty successful history. */ }
+                Test.saveObject(navigationReplies,"feature-navigation-replies.json");
+            }
+            return true;
+        }
+        if (command && command.action === "feature-pending-commit-owner") {
+            var pendingOwnerFields = ["schemaVersion","commandId","action","operation","runId","eventId"];
+            var pendingOwnerInput = /^(focus|type|hold|attempt)$/.test(String(command.operation));
+            if (command.operation !== "observe") { pendingOwnerFields = pendingOwnerFields.concat(["ownerInstance","intentSequence"]); }
+            if (pendingOwnerInput) { pendingOwnerFields = pendingOwnerFields.concat(["fieldToken","observationSequence"]); }
+            if (command.schemaVersion === 1 && typeof command.commandId === "string"
+                    && /^(?:ios-)?[0-9a-f]{32}$/.test(command.commandId)
+                    && command.commandId.length === (command.commandId.indexOf("ios-") === 0 ? 36 : 32)
+                    && typeof command.runId === "string" && command.runId.length === 32 && /^[0-9a-f]{32}$/.test(command.runId)
+                    && typeof command.eventId === "string" && (command.eventId === "" || /^[0-9a-f]{32}$/.test(command.eventId) && command.eventId.length === 32)
+                    && /^(observe|focus|type|hold|attempt|release)$/.test(String(command.operation))
+                    && ((command.operation === "attempt" || command.operation === "release") ? command.eventId.length === 32
+                        : command.operation === "observe" || command.eventId === "")
+                    && (command.operation === "observe" || typeof command.ownerInstance === "string" && command.ownerInstance.length === 32
+                        && /^[0-9a-f]{32}$/.test(command.ownerInstance) && typeof command.intentSequence === "number"
+                        && isFinite(command.intentSequence) && Math.floor(command.intentSequence) === command.intentSequence
+                        && command.intentSequence >= 1 && command.intentSequence <= 1000000000)
+                    && (!pendingOwnerInput || typeof command.fieldToken === "string" && command.fieldToken.length === 32
+                        && /^[0-9a-f]{32}$/.test(command.fieldToken) && typeof command.observationSequence === "number"
+                        && isFinite(command.observationSequence) && Math.floor(command.observationSequence) === command.observationSequence
+                        && command.observationSequence >= 1 && command.observationSequence <= 1000000000)
+                    && objectKeysMatch(command,pendingOwnerFields)) {
+                var pendingOwner = {pendingCommitOwnerVersion:1,commandId:command.commandId,status:"unavailable"};
+                try {
+                    if (typeof Test.featurePendingCommitOwner === "function") {
+                        var originalPendingOwner = Test.featurePendingCommitOwner(command);
+                        if (originalPendingOwner && originalPendingOwner.commandId === command.commandId) { pendingOwner = originalPendingOwner; }
+                    }
+                } catch (_pendingOwnerError) { /* A missing actual owner is never a successful empty inventory. */ }
+                Test.saveObject(pendingOwner,"feature-pending-commit-owner.json");
+            }
+            return true;
+        }
+        if (command && command.action === "feature-web-dom-observe") {
+            if (command.schemaVersion === 1 && typeof command.commandId === "string"
+                    && /^(?:ios-)?[0-9a-f]{32}$/.test(command.commandId)
+                    && command.commandId.length === (command.commandId.indexOf("ios-") === 0 ? 36 : 32)
+                    && typeof command.runId === "string" && command.runId.length === 32 && /^[0-9a-f]{32}$/.test(command.runId)
+                    && (command.surface === "world" || command.surface === "tablet")
+                    && typeof command.fixtureUrl === "string" && command.fixtureUrl.length <= 512
+                    && new RegExp("^https?://[^/?#@\\s]+/feature-fixture/v1/runs/"+command.runId+"/$").test(command.fixtureUrl)
+                    && objectKeysMatch(command,["schemaVersion","commandId","action","runId","surface","fixtureUrl"])) {
+                var webDOM={webNativeVersion:1,commandId:command.commandId,status:"unavailable"};
+                try {
+                    if (typeof Test.featureWebDOMObservation === "function") {
+                        var originalWebDOM=Test.featureWebDOMObservation(command);
+                        if (originalWebDOM && originalWebDOM.commandId === command.commandId) { webDOM=originalWebDOM; }
+                    }
+                } catch (_) {}
+                Test.saveObject(webDOM,"feature-web-dom-observation.json");
+            }
+            return true;
+        }
+        if (command && command.action === "feature-chat-view-observe") {
+            if (command.schemaVersion === 1 && typeof command.commandId === "string"
+                    && /^(?:ios-)?[0-9a-f]{32}$/.test(command.commandId)
+                    && command.commandId.length === (command.commandId.indexOf("ios-") === 0 ? 36 : 32)
+                    && typeof command.runId === "string" && command.runId.length === 32 && /^[0-9a-f]{32}$/.test(command.runId)
+                    && objectKeysMatch(command,["schemaVersion","commandId","action","runId"])) {
+                var chatView={chatViewVersion:1,commandId:command.commandId,available:false};
+                try {
+                    if (typeof Test.featureChatViewObservation === "function") {
+                        var originalChatView=Test.featureChatViewObservation(command);
+                        if (originalChatView && originalChatView.commandId === command.commandId) { chatView=originalChatView; }
+                    }
+                } catch (_chatViewError) { /* Missing original UI/storage/keyboard is not a result. */ }
+                Test.saveObject(chatView,"feature-chat-view-observation.json");
+            }
+            return;
+        }
+        if (command && command.action==="feature-chat-observe" && validChatObservationCommand(command)) {
+            if (command.commandId!==lastChatObservationCommand) {
+                lastChatObservationCommand=String(command.commandId);
+                var chatSource={commandId:command.commandId,available:false};
+                try {
+                    if (typeof Test.featureChatObservation==="function") {
+                        var originalChat=Test.featureChatObservation(command);
+                        if (originalChat && originalChat.commandId===command.commandId) { chatSource=originalChat; }
+                    }
+                } catch (_chatObservationError) { /* No failed source is an empty received ledger. */ }
+                Test.saveObject(chatSource,"feature-chat-observation.json");
+            }
+            return;
+        }
+
+        if (command && command.action === "feature-private-login-input" && validPrivateLoginInputCommand(command)) {
+            if (command.commandId !== lastPrivateLoginInputCommand) {
+                lastPrivateLoginInputCommand=String(command.commandId);
+                var privateInput={commandId:command.commandId,available:false};
+                try {
+                    if (typeof Test.iosPrivateLoginInput === "function") {
+                        var original=Test.iosPrivateLoginInput(command);
+                        if (original && original.commandId===command.commandId) { privateInput=original; }
+                    }
+                } catch (_privateInputError) { /* No entered text or native exception export. */ }
+                Test.saveObject(privateInput,"feature-private-login-input.json");
+            }
+            return;
+        }
+
+        if (command && command.action === "feature-account-origin" && validAccountOriginCommand(command)) {
+            if (command.commandId !== lastAccountOriginCommand) {
+                lastAccountOriginCommand = String(command.commandId);
+                var originResult = {commandId:command.commandId,available:false};
+                try {
+                    if (typeof Test.featureAccountOrigin === "function") {
+                        var originSource = Test.featureAccountOrigin(command);
+                        if (originSource && originSource.commandId === command.commandId) { originResult = originSource; }
+                    }
+                } catch (_accountOriginError) { /* Missing ownership/readback never proves a fixture. */ }
+                Test.saveObject(originResult,"feature-account-origin-result.json");
+            }
+            return;
+        }
+        if (command && command.action === "feature-account-probe" && validAccountProbeCommand(command)) {
+            if (command.commandId !== lastAccountProbeCommand) {
+                if (accountProbeTimer !== null) { Script.clearTimeout(accountProbeTimer); accountProbeTimer = null; }
+                lastAccountProbeCommand = String(command.commandId); saveAccountProbe(command);
+            }
+            return;
+        }
+        if (command && command.schemaVersion === 1
+                && /^(?:ios-)?[0-9a-f]{32}$/.test(String(command.commandId))
+                && /^(?:ios-)?[0-9a-f]{32}$/.test(String(command.requestId))
+                && /^(?:ios-)?[0-9a-f]{32}$/.test(String(command.receiptId))
+                && command.action === "feature-world-render-receipt"
+                && /^(remove|inspect)$/.test(String(command.operation))
+                && objectKeysMatch(command,["schemaVersion","commandId","action","requestId","receiptId","operation"])) {
+            if (command.commandId === lastWorldRenderReceiptCommand) { return; }
+            lastWorldRenderReceiptCommand = command.commandId;
+            var receipt = {};
+            try {
+                if (typeof Test.featureWorldRenderReceipt === "function") { receipt = Test.featureWorldRenderReceipt(command); }
+            } catch (_worldReceiptError) { /* No missing/foreign document proves absence. */ }
+            Test.saveObject(receipt,"world-render-receipt-result.json");
+            return;
+        }
+        if (command && command.schemaVersion === 1
+                && /^(?:ios-)?[0-9a-f]{32}$/.test(String(command.commandId))
+                && /^(?:ios-)?[0-9a-f]{32}$/.test(String(command.requestId))
+                && command.action === "feature-world-render-storage"
+                && /^(read|release|inspect)$/.test(String(command.operation))
+                && objectKeysMatch(command, command.operation === "read"
+                    ? ["schemaVersion", "commandId", "action", "requestId", "operation", "offset"]
+                    : ["schemaVersion", "commandId", "action", "requestId", "operation"])
+                && (command.operation !== "read" || (typeof command.offset === "number"
+                    && command.offset >= 0 && command.offset < 33554432 && Math.floor(command.offset) === command.offset))) {
+            if (command.commandId === lastWorldRenderStorageCommand) { return; }
+            lastWorldRenderStorageCommand = command.commandId;
+            if (command.operation === "release" && command.requestId === lastWorldRenderRequest) {
+                if (worldRenderTimer !== null) { Script.clearTimeout(worldRenderTimer); worldRenderTimer = null; }
+                lastWorldRenderRequest = "";
+            }
+            var stored = {};
+            try {
+                if (typeof Test.featureWorldRenderStorage === "function") { stored = Test.featureWorldRenderStorage(command); }
+            } catch (_worldStorageError) { /* Missing originals remain unavailable. */ }
+            Test.saveObject(stored, "world-render-storage-" + String(command.commandId).replace(/^ios-/, "") + ".json");
+            return;
+        }
+        if (command && command.schemaVersion === 1
+                && /^(?:ios-)?[0-9a-f]{32}$/.test(String(command.commandId))
+                && command.action === "feature-world-render-observe"
+                && objectKeysMatch(command, ["schemaVersion", "commandId", "action"])) {
+            if (command.commandId !== lastWorldRenderRequest) {
+                if (worldRenderTimer !== null) { Script.clearTimeout(worldRenderTimer); worldRenderTimer = null; }
+                lastWorldRenderRequest = String(command.commandId);
+                saveWorldRenderObservation(command.commandId);
+            }
+            return;
+        }
+        if (command && command.schemaVersion === 1
+                && /^(?:ios-)?[0-9a-f]{32}$/.test(String(command.commandId))
+                && command.action === "feature-script-files"
+                && /^(stage|observe|release)$/.test(String(command.operation))
+                && /^[0-9a-f]{32}$/.test(String(command.runId))
+                && /^[0-9a-f]{64}$/.test(String(command.ownerToken))
+                && objectKeysMatch(command, command.operation === "stage"
+                    ? ["schemaVersion", "commandId", "action", "operation", "runId", "ownerToken", "files"]
+                    : ["schemaVersion", "commandId", "action", "operation", "runId", "ownerToken"])) {
+            if (command.commandId !== lastScriptFilesRequest) {
+                lastScriptFilesRequest = String(command.commandId);
+                var fileResult = {schemaVersion: 1, requestId: command.commandId, available: false};
+                try {
+                    if (typeof Test.featureScriptFiles === "function") {
+                        var fileNative = Test.featureScriptFiles(command);
+                        if (fileNative && fileNative.requestId === command.commandId) { fileResult = fileNative; }
+                    }
+                } catch (_scriptFileError) { /* Failed staging/cleanup cannot be acknowledged. */ }
+                Test.saveObject(fileResult, "feature-script-files.json");
+            }
+            return;
+        }
+        if (command && command.schemaVersion === 1
+                && /^(?:ios-)?[0-9a-f]{32}$/.test(String(command.commandId))
+                && command.action === "feature-process-presence"
+                && typeof command.queryProcessId === "number" && isFinite(command.queryProcessId)
+                && Math.floor(command.queryProcessId) === command.queryProcessId
+                && command.queryProcessId >= 1 && command.queryProcessId <= 2147483647
+                && objectKeysMatch(command, ["schemaVersion", "commandId", "action", "queryProcessId"])) {
+            if (command.commandId !== lastProcessPresenceRequest) {
+                lastProcessPresenceRequest = String(command.commandId);
+                var presence = {processPresenceVersion: 1, commandId: command.commandId, available: false};
+                try {
+                    if (typeof Test.featureProcessPresence === "function") {
+                        var originalPresence = Test.featureProcessPresence(command);
+                        if (originalPresence && originalPresence.commandId === command.commandId) { presence = originalPresence; }
+                    }
+                } catch (_processPresenceError) { /* Unknown never means absent. */ }
+                Test.saveObject(presence, "feature-process-presence.json");
+            }
+            return;
+        }
+        if (command && command.schemaVersion === 1
+                && /^(?:ios-)?[0-9a-f]{32}$/.test(String(command.commandId))
+                && command.action === "feature-script-observe"
+                && objectKeysMatch(command, ["schemaVersion", "commandId", "action"])) {
+            if (command.commandId !== lastScriptSourceRequest) {
+                lastScriptSourceRequest = String(command.commandId);
+                saveScriptSourceObservation(command.commandId);
+            }
+            return;
+        }
+        if (command && command.schemaVersion === 1
+                && /^(?:ios-)?[0-9a-f]{32}$/.test(String(command.commandId))
+                && (command.action === "feature-recorded-audio-observe" || command.action === "feature-recorded-audio-release"
+                    || command.action === "feature-recorded-audio-files")
+                && objectKeysMatch(command, ["schemaVersion", "commandId", "action"])) {
+            if (command.commandId !== lastRecordedPreviewRequest) {
+                lastRecordedPreviewRequest = String(command.commandId);
+                saveRecordedPreviewObservation(command.commandId, command.action);
+            }
+            return;
+        }
+        if (command && command.schemaVersion === 1
+                && /^(?:ios-)?[0-9a-f]{32}$/.test(command.commandId)
+                && command.action === "feature-native-observe"
+                && objectKeysMatch(command, ["schemaVersion", "commandId", "action"])) {
+            if (command.commandId !== lastNativeFeatureRequest) {
+                if (nativeFeatureTimer !== null) { Script.clearTimeout(nativeFeatureTimer); nativeFeatureTimer = null; }
+                lastNativeFeatureRequest = String(command.commandId);
+                saveNativeFeatureObservation(command.commandId);
+            }
+            return;
+        }
+        if (command && command.schemaVersion === 1
+                && /^(?:ios-)?[0-9a-f]{32}$/.test(command.commandId)
+                && command.action === "normal-feature-observe"
+                && typeof command.includeAvatarEntities === "boolean"
+                && objectKeysMatch(command, ["schemaVersion", "commandId", "action", "includeAvatarEntities"])) {
+            // One original read per correlated request. Do not poll expensive
+            // entity queries or export unrelated script paths in other suites.
+            if (command.commandId !== lastNormalFeatureRequest) {
+                normalFeatureSequence += 1;
+                saveNormalFeatureObservation(Date.now(), normalFeatureSequence,
+                    command.includeAvatarEntities, command.commandId);
+                lastNormalFeatureRequest = String(command.commandId);
+            }
+            return;
+        }
         if (command && command.schemaVersion === 1
                 && /^ios-[0-9a-f]{32}$/.test(command.commandId)
                 && command.action === "native-probe-snapshot"
@@ -1074,6 +1540,21 @@
     }
 
     function applyAndroidControlCommand(command) {
+        if (command && (command.action === "normal-feature-observe" || command.action === "feature-native-observe"
+                || command.action === "feature-chat-observe" || command.action === "feature-chat-view-observe" || command.action === "feature-web-dom-observe" || command.action === "feature-account-probe" || command.action === "feature-account-origin"
+                || command.action === "feature-pending-commit-owner" || command.action === "feature-navigation-replies"
+                || command.action === "feature-process-presence"
+                || command.action === "feature-recorded-audio-observe" || command.action === "feature-recorded-audio-release"
+                || command.action === "feature-recorded-audio-files" || command.action === "feature-script-observe"
+                || command.action === "feature-world-render-observe"
+                || command.action === "feature-world-render-storage"
+                || command.action === "feature-world-render-receipt"
+                || command.action === "feature-script-files")) {
+            // Android's existing private channel is separate from the HTTP
+            // fixture command endpoint. Reuse the closed native feature path.
+            applyClientCommand(command);
+            return;
+        }
         if (applyVoice(command)) { return; }
         if (!command || command.schemaVersion !== 1 || !command.commandId
                 || command.commandId === lastAndroidControlCommandId) {
@@ -1766,6 +2247,11 @@
 
     Script.update.connect(updateProbe);
     Script.scriptEnding.connect(function () {
+        lastAccountProbeCommand = "";
+        if (accountProbeTimer !== null) { Script.clearTimeout(accountProbeTimer); accountProbeTimer = null; }
+        if (worldRenderTimer !== null) { Script.clearTimeout(worldRenderTimer); worldRenderTimer = null; }
+        lastNativeFeatureRequest = "";
+        if (nativeFeatureTimer !== null) { Script.clearTimeout(nativeFeatureTimer); nativeFeatureTimer = null; }
         Script.update.disconnect(updateProbe);
         Script.clearInterval(interactionPointerDiscovery);
         Messages.messageReceived.disconnect(observeDispatcherPointers);

@@ -12,6 +12,16 @@
 //
 
 #include "ScriptManager.h"
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include "ScriptLoadObservation.h"
+namespace {
+overte::e2e::ScriptLoadObservation& featureScriptLoads() {
+    static overte::e2e::ScriptLoadObservation history;
+    return history;
+}
+}
+QVariantMap ScriptManager::featureLoadHistory() { return featureScriptLoads().snapshot(); }
+#endif
 #include <Finally.h>
 #include "../../../security/redaction/SafeDiagnostics.h"
 
@@ -636,6 +646,12 @@ void ScriptManager::loadURL(const QUrl& scriptURL, bool reload) {
         if (!completion.current()) {
             return;
         }
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+        // Only the original live callback supplies its URL, result and ticket.
+        // This is fetch completion, not proof of script initialization or effects.
+        featureScriptLoads().record(_e2eRequiredModules.snapshot().value("instance").toString(),
+            url, loadRequest.featureGeneration(), isURL, success, status);
+#endif
         qCDebug(scriptengine) << overte::security::diagnosticEvent(overte::security::DiagnosticEvent::Redacted);
         if (!completion.current()) {
             return;
@@ -1077,6 +1093,9 @@ void ScriptManager::run() {
 
     {
         PROFILE_RANGE(script, _fileNameString);
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+        _e2eRequiredModules.submitted(_scriptContents);
+#endif
         _returnValue = _engine->evaluate(_scriptContents, _fileNameString);
 
         if (_engine->hasUncaughtException() && _abortOnUncaughtException) {
@@ -1740,6 +1759,9 @@ ScriptValue ScriptManager::require(const QString& moduleId) {
     auto parent = currentModule();
 
     auto throwModuleError = [&](const QString& modulePath, const ScriptValue& error) {
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+        _e2eRequiredModules.record(modulePath, false, false);
+#endif
         cache.setProperty(modulePath, _engine->nullValue());
         if (!error.isNull()) {
 #ifdef DEBUG_JS_MODULES
@@ -1775,6 +1797,9 @@ ScriptValue ScriptManager::require(const QString& moduleId) {
 
     auto exports = module.property("exports");
     if (!invalidateCache && exports.isObject()) {
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+        _e2eRequiredModules.record(modulePath, module.property("loaded").toBool(), true);
+#endif
         // we have found a cached module -- just need to possibly register it with current parent
         qCDebug(scriptengine_module) << QString("require - using cached module for '%1' (loaded: %2)")
             .arg(moduleId).arg(module.property("loaded").toString());
@@ -1820,6 +1845,9 @@ ScriptValue ScriptManager::require(const QString& moduleId) {
 
     // mark as fully-loaded
     module.setProperty("loaded", true, READONLY_PROP_FLAGS);
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    _e2eRequiredModules.record(modulePath, true, false);
+#endif
 
     // set up a new reference point for detecting cache key deletion
     cacheMeta.setProperty(modulePath, module);

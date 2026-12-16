@@ -30,11 +30,14 @@ class Locator:
     value: str
 
     def __post_init__(self):
-        if (not isinstance(self.using, str) or self.using not in {'id', 'accessibility id'}
+        if (not isinstance(self.using, str) or self.using not in {'id', 'accessibility id', 'class name'}
                 or not isinstance(self.value, str)
                 or not 1 <= len(self.value) <= 256
                 or any(ord(char) < 32 or ord(char) == 127 for char in self.value)):
             raise NativeUIError('Normal native input requires a bounded ID locator')
+        if self.using == 'class name' and self.value not in {
+                'android.widget.EditText', 'XCUIElementTypeTextField'}:
+            raise NativeUIError('Normal native input class is not a reviewed text field')
 
 
 class NativeUI:
@@ -142,6 +145,24 @@ class NativeUI:
         self._request('POST', element + '/click', {})
         self._check()
 
+    def click_with_token(self, locator, token):
+        """Activate the same actual native element whose source token was read.
+
+        iOS E2E widgets expose their real source token as accessibilityValue and
+        retire the UIKit object when that token changes. Never resolve the ID
+        again after checking its value: a reused row may now mean another URL.
+        """
+        if (type(token) is not str
+                or re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', token) is None):
+            raise NativeUIError('Normal native source token is invalid')
+        element = self._resolve(locator)
+        self._check()
+        if self._request('GET', element + '/attribute/value') != token:
+            raise NativeUIError('Normal native control source token changed')
+        self._check()
+        self._request('POST', element + '/click', {})
+        self._check()
+
     def replace_text(self, locator, text):
         # Match the public native text providers' UTF-16 bound. Do not smuggle
         # Enter/control keys into text; ordinary submit has its own UI control.
@@ -166,6 +187,50 @@ class NativeUI:
         self._check()
         self._request('POST', element + '/value', {'text': '\ue007', 'value': ['\ue007']})
         self._check()
+
+    def text(self, locator):
+        element = self._resolve(locator)
+        self._check()
+        value = self._request('GET', element + '/text')
+        self._check()
+        if type(value) is not str or len(value.encode('utf-8')) > 16384:
+            raise NativeUIError('Normal native text observation is malformed')
+        return value
+
+    def replace_ascii_keys(self, locator, text):
+        """Edit a real field through ordinary keyboard events (Qt textEdited).
+
+        Accessibility set-value may update text without an actual edit signal.
+        Owned Create names/numbers are bounded ASCII and need native key input.
+        The selected driver's real W3C keyboard support remains a device check.
+        """
+        if (type(text) is not str or len(text) > 256
+                or any(not 32 <= ord(character) <= 126 for character in text)):
+            raise NativeUIError('Normal keyboard replacement requires bounded ASCII text')
+        element = self._resolve(locator)
+        self._check()
+        self._request('POST', element + '/click', {})
+        self._check()
+        actions = [{'type': 'keyDown', 'value': '\ue009'},
+                   {'type': 'keyDown', 'value': 'a'}, {'type': 'keyUp', 'value': 'a'},
+                   {'type': 'keyUp', 'value': '\ue009'}]
+        for character in text:
+            actions.extend(({'type': 'keyDown', 'value': character},
+                            {'type': 'keyUp', 'value': character}))
+        if not text:
+            actions.extend(({'type': 'keyDown', 'value': '\ue003'},
+                            {'type': 'keyUp', 'value': '\ue003'}))
+        try:
+            self._check()
+            self._request('POST', '/actions', {'actions': [
+                {'type': 'key', 'id': 'overte-owned-feature-keyboard', 'actions': actions}]})
+            self._check()
+        finally:
+            # Release owned modifiers even if the input response/process was
+            # lost. Never replay an uncertain replacement action sequence.
+            self.release_actions()
+        if self.text(locator) != text:
+            raise NativeUIError('Normal keyboard replacement was not observed in its field')
 
     def release_actions(self):
         # Release only this owned W3C session's inputs, including when its

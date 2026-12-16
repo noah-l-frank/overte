@@ -1,0 +1,106 @@
+# Fourteen-area feature coverage
+
+Source audit base: `7636452f2124029798948aafae70ecff5c5fa7d0`. The historical
+coverage summary was checked against the actual source modules before extending
+them. The original common packet changed only its own test worktree. The later
+authorized continuation adds E2E-only instrumentation to native sources; other
+sessions, frozen builds, global workflows and acceptance evidence stay unchanged.
+
+Scripts v16 corrects mobile default-only startup: restart must stop owned execution,
+then normal reopen/cancel/reimport must establish actual new execution. All six
+Script fields need independent facts. See [the source contract](feature_journeys/SCRIPTS_SOURCE.md).
+
+Navigation v15 corrects actual empty-query results, cancelled bookmark edits,
+page recreation and a real named-lookup 404/modal. Its controlled HTTP provider
+and original receipt reader are mandatory. No remaining shared source correction
+is flagged in the current matrix. Lifecycle v14, Assets v13 and Avatar v12
+previously corrected their actual original-source semantics. The native retained
+input owner/private channel is now registered in all three separate platform
+branches; complete Lifecycle joins remain missing.
+
+Every row means **test logic exists · adapter missing · untested on devices**.
+These are implementation statuses, not complete product-feature acceptance.
+The [source compatibility review](FEATURE_SOURCE_COMPATIBILITY.md) identifies
+remaining platform Emote prerequisites. Version 5 corrects ordinary override/chooser semantics, adds nine automatic completions and a separate early-restoration check. Version 4 corrects Graphics to immediate settings and independently measured original preferences. Version 2 corrected Scripts to the real file-bundle picker; version 3 corrected
+Audio to automatic in-memory capture/play/drain/completion;
+its adapter input/observer join is still incomplete. Host logic is present; it is not yet a qualified
+product workflow. No complete area adapter is advertised.
+The later [local adapter packet audit](FEATURE_ADAPTER_IMPLEMENTATION.md)
+records narrower foundation implementations and concrete native blockers; no
+complete new area triple has been enabled by that work.
+The [controlled HTTPS account backend](feature_journeys/ACCOUNT_PROVIDER.md) now
+supplies real owned grants/profile access and delayed-response/revocation controls;
+native Authentication observation/input and complete adapter composition remain open.
+Version 6 corrects authentication cancellation semantics and adds actual delayed
+authority plus independent UI/error observations; this remains test logic only.
+Version 7 corrects Chat to actual channel selection, cancelled drafts, local fallback
+and separately observed remote delivery; it adds three-second no-replay windows.
+Version 8 corrects Create model creation versus JSON import, adds real picker
+observations/rez retry and requires actual export-tree DataVersion 0 plus the
+pinned `checker.png` texture slot.
+The shared original-token Create input recipe now has Phone/Pico/iOS component
+transports on their separate local branches; see the [current handoff](FEATURE_ADAPTER_HANDOFF.md#original-create-input-components-v1). Full-area statuses below remain unchanged.
+Existing adapters may cover portions of the reused foundations; none is claimed
+to implement the new complete area contract.
+
+| Area | Existing common modules retained | Added shared user flows | Required additional evidence | Status |
+| --- | --- | --- | --- | --- |
+| world-navigation | `domain-enter`, `domain-roundtrip`, `places-navigation`, `look`, `move`, `input-neutral`, `collision`, `jump`, `fly`, `scene-reload` | Cancelled bookmark add/rename, CRUD/restart durability, actual empty/unmatched/owned query models, recreated pages and original named-404/native-modal recovery. | changed, image, peer | Logic present; adapter missing; device untested |
+| authentication | No prior feature journey | Invalid login; close/reopen a pending view; real restart before valid old-grant release; successful login/restart and native logout; separate fixture revocation. | peer | Logic present; adapter missing; device untested |
+| avatar-people | `multi-user` | Actual loaded/requested avatar, Model wearable, native load failure and bookmark recovery; mutual contact consent/cancel/reject/removal. | changed, image, peer | Logic present; adapter missing; device untested |
+| create | `create-management`, `entity-sync`, `world-interaction` | Model URL/texture/voxel creation/edit, real entity-JSON picker cancellation/import, exact-slot original export and rez denial/retry. | changed, file, image, peer | Logic present; adapter missing; device untested |
+| emotes | No prior feature journey | Ten actual native overrides, nine automatic completions, all observed Sit variants, chooser lifetime, early restoration and resume. | changed, image, peer | Logic present; adapter missing; device untested |
+| world-web | `world-web-video` | Real text/bridge, foreign origin rejection, navigation/Back, 404/reload and background resume. | changed, image, peer | Logic present; adapter missing; device untested |
+| graphics | `render-health` | Immediate resolution/Haze/Mirrors, actual completed-frame/pass effects, close/restart durability and measured original restoration. | changed, image | Logic present; adapter missing; device untested |
+| audio | `audio-controls`, `permission-recovery`, `sound-playback`, `voice-roundtrip` | Automatic memory capture/play/drain/completion, real cancel, muted rejection/cancel and background cancellation; OS permissions remain in the composed foundation. | audio, file, peer, silence | Logic present; adapter missing; device untested |
+| chat | `text-input` | Unicode send/receive, cancelled draft, actual Local/Domain histories, distant Local rejection, history reopen, no-mixer local echo and explicit retyped resend. | peer | Logic present; adapter missing; device untested |
+| snapshots | `snapshot-output-parity` | Actual pending-cancel history; Photos Save denial with successful private capture; measured Save backend, original Save/share/upload bytes, system-sheet cancellation and resume. | file, image, peer | Logic present; adapter missing; device untested |
+| scripts | `scripts-management`, `scripted-entity` | File-bundle execution; actual mobile restart/three-second absence; separate normal reopen/cancel/reimport; current native/UI URL failure and complete cleanup. Separate existing entity-script consent remains. | peer | Logic present; adapter missing; device untested |
+| assets | `asset-load` | glTF/OBJ bundle paths and folder rename, real FBX bake disable/enable, Add to World, disabled Delete, vanished selected file and picker cancellation. | changed, file, image, peer | Logic present; adapter missing; device untested |
+| lifecycle-input | `lifecycle-under-load`, `tablet-input-isolation`, `text-input` | Distinct editor contexts/drafts, actual page Back/resume, original pending stale input rejection, held world input, stationary release and immutable counters. | changed, image, peer | Logic present; adapter missing; device untested |
+| tablet-web | `tablet-web-video`, `tablet` | Same browser flows plus ordinary inline app routing and input ownership. | changed, image, peer | Logic present; adapter missing; device untested |
+
+All areas also require fresh product samples, independent baseline/cleanup
+observations, native lifecycle counters and empty owned-resource inventories
+after cleanup. `image` means actual current challenge-bearing pixels; `changed`
+also requires changed feature-subject pixels; `audio`/`silence` inspect PCM;
+`file` inspects original bytes; `peer` reads the independent actor journal.
+Existing modules retain their additional image, PCM, process and file checks.
+
+The [machine matrix](feature_journeys/coverage.v16.json), [journey guide](FEATURE_JOURNEYS.md)
+and [adapter handoff](FEATURE_ADAPTER_HANDOFF.md) record the exact contracts.
+All rows currently depend on real product transports and independently measuring
+target observers. Adapter implementation is now in progress on the separate local platform
+branches; absent capabilities, missing observations and missing prerequisites fail
+closed. The source-contract corrections above are open implementation work too.
+The private [Chat actor transport](native/CHAT_ACTOR_FILES.md) is implemented
+with host-only checks, but does not complete its area adapter.
+
+Version 9 [corrects Snapshot source semantics](feature_journeys/SNAPSHOT_SOURCE.md):
+real pending-cancel history, private capture despite denied Photos Save,
+source-bound Photos/MediaStore/document-picker Save, observed share sheets,
+original destination/receiver/upload bytes and exact cleanup. The three measured
+Save profiles have 15/12/15 applicable checkpoints from an 18-row closed inventory.
+No profile may omit common capture/Save/share/upload/resume/cleanup or pass an
+unsupported backend. These remain host-tested logic; full adapters are missing.
+
+The aggregate `feature-journeys` suite includes the union of the existing modules
+above, one mandatory capability gate per area, and all fourteen extensions.
+Individual `feature-<area>` suites include only their own foundation and extension.
+Long stability campaigns, upgrade/install paths and unrelated accessibility suites
+retain their existing separate owners and are outside this local no-device scope.
+
+The browser rows have confirmed unresolved v9 source assumptions; see the
+[concrete browser audit](feature_journeys/WEB_SOURCE_AUDIT.md). An HTTP404/reload
+reducer or an HTTP page named inline.html does not constitute native browser
+error recovery/inline-source coverage. The required source-contract correction
+precedes complete adapter activation.
+
+Version 10 corrects Chat active-channel absence on close, independently witnesses
+draft/focus/actual keyboard during typing, observes actual tab focus outcomes and
+adds preserved Domain history/channel plus released editor/keyboard after a real
+background/resume. The 25 checkpoints remain host-tested logic; complete adapters
+are missing. Browser draft source defects remain explicitly open in the v10
+machine matrix through `sourceCorrectionRequired:true`.
+
+Version 11 replaces the browser drafts with 19 world/26 tablet checkpoints: actual document replacement and independently witnessed status/origin/Send attempts, real server restoration followed by normal Reload, reconstructed blank resume and real inline source/retired callback. See [the exact Web source contract](feature_journeys/WEB_SOURCE.md). Native sources and complete adapters remain missing; device status is untested. The v10 draft descriptions above are historical.

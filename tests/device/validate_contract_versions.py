@@ -9,7 +9,54 @@ from pathlib import Path
 
 
 REQUIRED = {
-    "acceptance-policy": 1, "adapter-manifest": 1, "artifact-manifest": 1,
+    "native-pending-commit-owner": 1,
+    "native-pending-field-commit": 1,
+    "asset-input-bundle": 1,
+    "native-feature-observation": 1,
+    "native-chat-observation": 1,
+    "native-chat-view": 1,
+    "native-chat-actor-files": 1,
+    "owned-messages-mixer": 1,
+    "independent-chat-receiver": 1,
+    "native-account-observation": 1,
+    "native-account-probe": 1,
+    "native-account-origin": 1,
+    "feature-account-provider": 2,
+    "feature-browser-resources": 1,
+    "web-dom-observation": 1,
+    "native-web-dom-observation": 1,
+    "native-animation-history": 1,
+    "native-script-controls": 1,
+    "native-private-login-input": 2,
+    "native-login-controls": 2,
+    "native-create-controls": 1,
+    "native-chat-controls": 1,
+    "native-audio-controls": 1,
+    "native-graphics-controls": 1,
+    "world-render-acquisition": 1,
+    "world-render-storage": 1,
+    "world-render-ownership": 1,
+    "world-render-receipt-cleanup": 1,
+    "graphics-subject": 1,
+    "native-script-code-identity": 1,
+    "native-script-load-history": 1,
+    "native-process-presence": 1,
+    "native-script-manager-status": 1,
+    "normal-script-missing-load": 1,
+    "normal-script-file-ownership": 1,
+    "script-restart-handoff": 1,
+    "normal-restart-inputs": 1,
+    "android-process-query": 1,
+    "emote-source-profile": 1,
+    "native-script-file-controls": 1,
+    "native-script-fixture-storage": 1,
+    "native-script-observation": 1,
+    "recorded-preview-signal": 1,
+    "recorded-preview-evidence": 1,
+    "recorded-preview-history": 1,
+    "native-navigation-replies": 1,
+    "feature-navigation-provider": 1,
+    "feature-journey": 16, "acceptance-policy": 1, "adapter-manifest": 1, "artifact-manifest": 1,
     "capability-registry": 1, "fixture-environment": 1, "matrix-summary": 1,
     "voice-test": 1, "probe-snapshot": 2, "run-manifest": 1, "run-summary": 1, "timeline": 1,
 }
@@ -55,6 +102,9 @@ def main() -> int:
             (root / "schemas/probe-snapshot.schema.json").read_text(encoding="utf-8"))[
                 "properties"]["schemaVersion"]["const"],
     }
+    feature_inventory = root / "feature_journeys/adapter-contract.v16.json"
+    if feature_inventory.is_file():
+        observed["feature-journey"] = json.loads(feature_inventory.read_text())["contractVersion"]
     acceptance_policy = root / "acceptance-policy.json"
     if acceptance_policy.is_file():
         observed["acceptance-policy"] = json.loads(
