@@ -39,7 +39,7 @@ class AvatarPeopleServiceTests(unittest.TestCase):
         self.reader,self.actor,self.adapter=(secrets.token_hex(32) for _ in range(3))
         self.server=make_server(self.reader,self.actor,adapter_token=self.adapter,account_provider=self.provider,tls_context=self.server_context,avatar_people_service=self.social)
         self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.addCleanup(self.stop)
-        self.origin=f'https://localhost:{self.server.server_port}'
+        self.origin=f'https://127.0.0.1:{self.server.server_port}'
         self.opener=build_opener(ProxyHandler({}),HTTPSHandler(context=self.client_context),witness.NoRedirect())
         boundary=patch.object(witness,'build_opener',return_value=self.opener);boundary.start();self.addCleanup(boundary.stop)
         self.client=witness.Client(self.origin+'/feature-fixture/v1',self.reader)

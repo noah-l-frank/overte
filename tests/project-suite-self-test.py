@@ -121,6 +121,21 @@ class ProjectSuiteCliTests(unittest.TestCase):
             registry_path.write_text(json.dumps(registry))
             yield root, registry_path, registry
 
+    def test_legacy_phone_profile_runs_the_original_driver_without_a_registry(self):
+        with self.phone_group_fixture() as (root, path, _registry):
+            path.unlink()
+            driver = path.with_name("phone-e2e-runtime-regressions.py")
+            driver.write_text("import sys\nfrom pathlib import Path\n"
+                              "assert len(sys.argv) == 1\nPath('ran').touch()\n")
+            command = [sys.executable, str(root / "tests" / RUNNER.name),
+                       "--suite", "phone-e2e-runtime-regressions"]
+            result = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertTrue((root / "ran").is_file())
+            path.symlink_to("missing.json")
+            result = subprocess.run([*command, "--list"], cwd=root, capture_output=True, timeout=5)
+            self.assertNotEqual(result.returncode, 0)
+
     def test_phone_listing_reads_metadata_without_driver_execution_and_legacy_expands_all(self):
         with self.phone_group_fixture() as (root, _path, _registry):
             command = [sys.executable, str(root / 'tests' / RUNNER.name)]

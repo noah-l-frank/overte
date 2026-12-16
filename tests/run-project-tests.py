@@ -234,6 +234,14 @@ def platform_suites() -> tuple[Suite, ...]:
         if name == PHONE_RUNTIME_ALIAS:
             if interpreter != "python":
                 raise ValueError("invalid Phone runtime interpreter")
+            if path != PHONE_RUNTIME_DRIVER:
+                raise ValueError("unexpected Phone runtime driver")
+            # Parent sync reaches the previous single-command Phone driver
+            # before its grouped registry. Preserve that command until then.
+            metadata = ROOT / PHONE_RUNTIME_REGISTRY
+            if not metadata.exists() and not metadata.is_symlink():
+                suites.append(Suite(name, "quick", (sys.executable, path)))
+                continue
             grouped = phone_runtime_suites(path, root=ROOT)
             if any(suite.name in names for suite in grouped):
                 raise ValueError("duplicate Phone runtime suite name")

@@ -181,6 +181,7 @@ Rectangle {
                 model: [qsTr("Still"), qsTr("Still + animated GIF"), qsTr("360° panorama"), qsTr("360° cubemap")]
                 delegate: Controls.RadioDelegate {
                     objectName: "snapshotMode.option." + ["still", "animated", "panorama", "cubemap"][index]
+                    Accessible.onPressAction: if (enabled && captureMode.popup.visible) { clicked() }
                     width: captureMode.width
                     text: modelData
                     checked: captureMode.currentIndex === index
@@ -199,6 +200,7 @@ Rectangle {
                 model: typeof Snapshot !== "undefined" ? Snapshot.getAvailableSnapshotFormats() : ["png"]
                 delegate: Controls.RadioDelegate {
                     objectName: "snapshotFormat.option." + modelData
+                    Accessible.onPressAction: if (enabled && captureFormat.popup.visible) { clicked() }
                     width: captureFormat.width
                     text: modelData
                     checked: captureFormat.currentIndex === index
@@ -212,6 +214,7 @@ Rectangle {
             RowLayout {
                 Controls.Button {
                     objectName: "snapshotCapture"
+                    Accessible.onPressAction: if (enabled) { clicked() }
                     Layout.minimumHeight: 44
                     text: qsTr("Take snapshot")
                     enabled: root.captureSettingsLoaded && !root.capturing && !platform.busy && !root.uploadPath

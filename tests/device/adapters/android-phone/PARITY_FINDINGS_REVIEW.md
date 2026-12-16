@@ -52,7 +52,6 @@ failure. Its 954 selected inputs and two runner files remained stable; the
 process group was empty after completion. The aggregate QML result stays RED.
 
 The local final review manifest records raw logs, exact commands and SHA-256
-bindings. Its directory is
-`/home/user/Documents/github/overte-phone-parity-adapter-review-20261023-report`.
+bindings. The original workspace and its report remain private.
 
 Before product qualification: join the separately owned product fixes without losing instrumentation, reconcile exact source identities, make the real QML regression pass, and implement the documented observation/input gaps. Then run authorized version-bound native/device acceptance through the prescribed laboratory. All fourteen areas remain unverified on physical clients in this review. Pico and iOS receive no qualification from Android Phone results.

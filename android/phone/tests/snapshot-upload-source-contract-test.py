@@ -94,7 +94,7 @@ signals:void snapshotShared(bool,const QString&);
     flags=shlex.split(subprocess.check_output(['pkg-config','--cflags','--libs','Qt6Core','Qt6Network'],text=True))
     subprocess.run(['c++','-std=c++17','-fPIC','-Wall','-Wextra','-Werror',*defines,*includes,str(build/'contract.cpp'),str(ROOT/'interface/src/ui/SnapshotUploader.cpp'),str(build/'account_moc.cpp'),str(build/'window_moc.cpp'),str(build/'uploader_moc.cpp'),'-o',str(build/'contract'),*flags],check=True)
     certificate,key=build/'ephemeral.crt',build/'ephemeral.key'
-    subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-sha256','-days','1','-nodes','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost,IP:127.0.0.1','-keyout',str(key),'-out',str(certificate)],check=True,capture_output=True,timeout=10)
+    subprocess.run(['openssl','req','-config','/dev/null','-x509','-newkey','rsa:2048','-sha256','-days','1','-nodes','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost,IP:127.0.0.1','-keyout',str(key),'-out',str(certificate)],check=True,capture_output=True,timeout=10)
     key.chmod(0o600);certificate.chmod(0o600)
     context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);context.minimum_version=ssl.TLSVersion.TLSv1_2;context.load_cert_chain(certificate,key)
     image=build/'original.png';image.write_bytes(png());image.chmod(0o600)
@@ -106,7 +106,7 @@ signals:void snapshotShared(bool,const QString&);
             import traceback
             error=sys.exc_info()[1];errors.append((type(error).__name__,getattr(error,'errno',None),[(Path(frame.filename).name,frame.lineno,frame.name) for frame in traceback.extract_tb(error.__traceback__)]));server.internal_errors+=1
         server.handle_error=handle_error
-        origin='https://localhost:'+str(server.server_port);service=SnapshotUploadService(accounts,DOMAIN,root,origin);server.snapshot_upload_service=service
+        origin='https://127.0.0.1:'+str(server.server_port);service=SnapshotUploadService(accounts,DOMAIN,root,origin);server.snapshot_upload_service=service
         run=secrets.token_hex(16);service.provision(run);service.activate(run,secrets.token_hex(16),'upload');service.control(run,fault)
         credentials=service.credentials(run);_status,grant=accounts.grant(urlencode(dict(grant_type='password',scope='owner',**credentials)).encode())
         output=build/('observed-'+mode+'.json');configuration=build/('configuration-'+mode+'.json');configuration.write_text(json.dumps(dict(origin=origin,token=grant['access_token'],certificate=str(certificate),image=str(image),output=str(output),mode=mode)));configuration.chmod(0o600)

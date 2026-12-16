@@ -130,7 +130,7 @@ class SnapshotJourneyTests(unittest.TestCase):
         self.accounts=AccountProvider(epoch_ms=self.model.now);self.addCleanup(self.accounts.shutdown)
         self.server=make_server('r'*64,'a'*64,account_provider=self.accounts,tls_context=self.server_context,adapter_token='d'*64)
         self.server.journal.clock=self.model.now
-        self.origin='https://localhost:'+str(self.server.server_port);self.base=self.origin+wire.PREFIX
+        self.origin='https://127.0.0.1:'+str(self.server.server_port);self.base=self.origin+wire.PREFIX
         wire_root=self.root/'wire';wire_root.mkdir(mode=0o700)
         self.service=SnapshotUploadService(self.accounts,DOMAIN,wire_root,self.origin);self.server.snapshot_upload_service=self.service;self.model.service=self.service
         thread2=threading.Thread(target=self.server.serve_forever,daemon=True);thread2.start()

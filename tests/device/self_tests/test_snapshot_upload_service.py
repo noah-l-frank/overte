@@ -49,7 +49,7 @@ class SnapshotUploadServiceTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name);self.root.chmod(0o700)
         self.accounts=AccountProvider();self.reader,self.actor,self.adapter=(secrets.token_hex(32) for _ in range(3))
         self.server=make_server(self.reader,self.actor,account_provider=self.accounts,tls_context=self.server_context,adapter_token=self.adapter)
-        self.origin='https://localhost:'+str(self.server.server_port)
+        self.origin='https://127.0.0.1:'+str(self.server.server_port)
         self.service=SnapshotUploadService(self.accounts,DOMAIN,self.root,self.origin);self.server.snapshot_upload_service=self.service
         self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.addCleanup(self.stop)
         self.opener=build_opener(ProxyHandler({}),HTTPSHandler(context=self.client_context),NoRedirect())
