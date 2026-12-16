@@ -29,6 +29,20 @@ vocabularies, observation field types and independent witness fields. Its v16
 contract is registered in `contract-versions.json`; breaking changes require a
 new version and explicit compatibility policy for still-supported producers.
 
+## Native feature instrumentation
+
+Feature probes are disabled by default. To build an instrumented client, use a
+separate build directory with a single-configuration CMake generator. Include
+`-DCMAKE_BUILD_TYPE=Debug -DOVERTE_E2E_FEATURE_TESTS=ON` alongside the normal
+platform options. CMake rejects opt-in for other build types and for
+multi-configuration generators.
+
+Leave the option off for ordinary builds. When switching back to an existing
+build directory, check its cached value or explicitly pass
+`-DOVERTE_E2E_FEATURE_TESTS=OFF`. The host checks below can run without an
+instrumented client. Device acceptance still requires the product adapter and
+a verified installation of the selected build.
+
 ## Device-free verification
 
 From the repository root:
