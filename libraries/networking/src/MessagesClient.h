@@ -23,6 +23,12 @@
 #include "NLPacket.h"
 #include "Node.h"
 #include "ReceivedMessage.h"
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include "../../../tests/device/native/ChatObservation.h"
+#include "../../../tests/device/native/ChatPeerControl.h"
+#include <memory>
+namespace overte::e2e { class ChatActorFiles; }
+#endif
 
 /*@jsdoc
  * <p>The <code>Messages</code> API enables text and data to be sent between scripts over named "channels". A channel can have 
@@ -51,6 +57,12 @@ public:
     MessagesClient();
     
     void startThread();
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    // Test-only metadata read/cache retirement; never sends a message.
+    Q_INVOKABLE QVariantMap featureChatObservation(const QVariantMap& command);
+    bool configureFeatureChatActor(const QString& actualScriptSha256, overte::e2e::ChatPeerControl::Read read, overte::e2e::ChatPeerControl::Write write);
+    Q_INVOKABLE bool featureChatActorLeased() const { return _featureChatPeer.leased(); }
+#endif
 
     /*@jsdoc
      * Sends a text message on a channel.
@@ -204,6 +216,11 @@ private slots:
 
 protected:
     QSet<QString> _subscribedChannels;
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    overte::e2e::ChatObservation _featureChat;
+    overte::e2e::ChatPeerControl _featureChatPeer;
+    std::shared_ptr<overte::e2e::ChatActorFiles> _featureChatActorFiles;
+#endif
 };
 
 #endif

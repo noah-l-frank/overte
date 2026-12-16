@@ -51,6 +51,9 @@
 #include "Vec3.h"
 #include "ScriptEngine.h"
 #include "EntityScriptConsent.h"
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include "RequiredModuleObservation.h"
+#endif
 
 static const QString NO_SCRIPT("");
 
@@ -97,6 +100,9 @@ public:
      */
     QUrl definingSandboxURL;
     std::shared_ptr<EntityScriptConsentRequest> consentRequest;
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    int featureFunctionScriptId {0};
+#endif
 };
 
 
@@ -1039,6 +1045,50 @@ public:
      * @return false The script is not running
      */
     bool isRunning() const { return _isRunning; } // used by ScriptWidget
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    QVariantMap featureRequiredModules() const { return _e2eRequiredModules.snapshot(); }
+    QVariantMap featureSourceIdentity() const { return _e2eRequiredModules.sourceIdentity(); }
+    QVariantMap featureCompiledSources() const { return _e2eRequiredModules.compiledSources(); }
+    void featureCompiledSource(int scriptId, const QString& resourceName, const QString& actualCode) {
+        _e2eRequiredModules.compiled(scriptId,resourceName,actualCode);
+    }
+    QVariantMap featureLoadMembership() const { return _e2eRequiredModules.loadMembership(); }
+    static QVariantMap featureLoadHistory();
+    // Queued read on the actual manager thread; never evaluates JavaScript or
+    // touches its timer map from a foreign observer thread.
+    QVariantMap featureWorkObservation(const QString& requestId);
+    // Native-only call provenance. Never accepts a script-supplied manager ID.
+    static QVariantMap featureNativeCallContext();
+    // Passive current timer facts at the original Snapshot script call. This
+    // native-only read runs on the manager thread and never evaluates code.
+    QVariantMap featureCaptureWorkObservation(int originalScriptId) const;
+    class FeatureNativeCallScope {
+    public:
+        FeatureNativeCallScope(ScriptManager* manager, const QByteArray& method, int originalScriptId=0);
+        explicit FeatureNativeCallScope(const QVariantMap& original);
+        ~FeatureNativeCallScope();
+        FeatureNativeCallScope(const FeatureNativeCallScope&)=delete;
+        FeatureNativeCallScope& operator=(const FeatureNativeCallScope&)=delete;
+    private:
+        QVariantMap _previous;
+    };
+    class FeatureCallbackScope {
+    public:
+        FeatureCallbackScope(ScriptManager* manager, bool timer, int scriptId=0) :
+            _manager(nullptr), _timer(timer), _scriptId(scriptId>0 ? scriptId : 0) {
+            if (manager && manager->_featureWorkEnabled) {
+                _manager=manager;_manager->featureCallbackBoundary(_timer,true,_scriptId);
+            }
+        }
+        ~FeatureCallbackScope() { if (_manager) { _manager->featureCallbackBoundary(_timer,false,_scriptId); } }
+        FeatureCallbackScope(const FeatureCallbackScope&)=delete;
+        FeatureCallbackScope& operator=(const FeatureCallbackScope&)=delete;
+    private:
+        ScriptManager* _manager;
+        bool _timer;
+        int _scriptId;
+    };
+#endif
 
     // this is used by code in ScriptEngines.cpp during the "reload all" operation
     /**
@@ -1671,6 +1721,25 @@ protected:
     void callWithEnvironment(const EntityItemID& entityID, const QUrl& sandboxURL, const ScriptValue& function, const ScriptValue& thisObject, const ScriptValueList& args, const std::shared_ptr<EntityScriptConsentRequest>& consent = {});
 
     const Context _context;
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    overte::e2e::RequiredModuleObservation _e2eRequiredModules;
+    void featureCallbackBoundary(bool timer, bool entering, int scriptId);
+    void featureTimerRegistered(int scriptId);
+    struct FeatureWorkActivity {
+        quint64 signalCallbacks {0}, timerCallbacks {0}, signalInvocations {0}, timerInvocations {0}, timerRegistrations {0};
+    };
+    QMap<int,FeatureWorkActivity> _featureWorkActivity; // Original function IDs; zero is unknown.
+    const bool _featureWorkEnabled {QCoreApplication::arguments().contains("--testScript")};
+    std::atomic<bool> _featureWorkValid {true};
+    quint64 _featureSignalCallbacks {0}, _featureTimerCallbacks {0}; // Manager thread only.
+    std::mutex _featureWorkMutex;
+    QString _featureWorkRequest;
+    QVariantMap _featureWorkResult;
+    bool _featureWorkPending {false};
+    quint64 _featureWorkSequence {0};
+    quint64 _featureNativeCallSequence {0};
+    static thread_local QVariantMap _featureNativeCallContext;
+#endif
     Type _type;
     ScriptEnginePointer _engine;
     QString _scriptContents;

@@ -12,6 +12,17 @@
 //
 
 #include "ScriptManager.h"
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include "ScriptLoadObservation.h"
+#include "v8/ScriptEngineV8.h"
+namespace {
+overte::e2e::ScriptLoadObservation& featureScriptLoads() {
+    static overte::e2e::ScriptLoadObservation history;
+    return history;
+}
+}
+QVariantMap ScriptManager::featureLoadHistory() { return featureScriptLoads().snapshot(); }
+#endif
 #include <Finally.h>
 #include "../../../security/redaction/SafeDiagnostics.h"
 
@@ -608,6 +619,9 @@ void ScriptManager::loadURL(const QUrl& scriptURL, bool reload) {
         return;
     }
     _fileNameString = url.toString();
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    _e2eRequiredModules.assignedLoadURL(url,loadRequest.featureGeneration());
+#endif
     _isReloading = reload;
 
     // Check that script has a supported file extension
@@ -636,6 +650,12 @@ void ScriptManager::loadURL(const QUrl& scriptURL, bool reload) {
         if (!completion.current()) {
             return;
         }
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+        // Only the original live callback supplies its URL, result and ticket.
+        // This is fetch completion, not proof of script initialization or effects.
+        featureScriptLoads().record(_e2eRequiredModules.snapshot().value("instance").toString(),
+            url, loadRequest.featureGeneration(), isURL, success, status);
+#endif
         qCDebug(scriptengine) << overte::security::diagnosticEvent(overte::security::DiagnosticEvent::Redacted);
         if (!completion.current()) {
             return;
@@ -1029,7 +1049,7 @@ void ScriptManager::run() {
         scriptInfoMessage("Script Engine stopping:" + getFilename(), getFilename(), -1);
 
         stopAllTimers(); // make sure all our timers are stopped if the script is ending
-        if (_isInitialized) { emit scriptEnding(); }
+        if (_isInitialized) { _engine->runCleanup([this] { emit scriptEnding(); }); }
 
         emit releaseEntityPacketSenderMessages(true);
 
@@ -1077,9 +1097,30 @@ void ScriptManager::run() {
 
     {
         PROFILE_RANGE(script, _fileNameString);
-        _returnValue = _engine->evaluate(_scriptContents, _fileNameString);
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+        // Record actual source submission before newProgram/checkSyntax can
+        // compile it. Submission proves neither valid syntax nor initialization.
+        _e2eRequiredModules.submitted(_scriptContents);
+#endif
+        if (isUserLoaded()) {
+            auto program = _engine->newProgram(_scriptContents, _fileNameString);
+            auto syntax = program ? program->checkSyntax() : nullptr;
+            if (!syntax || syntax->state() != ScriptSyntaxCheckResult::Valid) {
+                emit errorLoadingScript(getFilename());
+                stop();
+            } else {
+                _returnValue = _engine->evaluate(program);
+            }
+        } else {
+            _returnValue = _engine->evaluate(_scriptContents, _fileNameString);
+        }
 
-        if (_engine->hasUncaughtException() && _abortOnUncaughtException) {
+        if (_engine->hasUncaughtException() && (isUserLoaded() || _abortOnUncaughtException)) {
+
+            // An exception during initial evaluation is a failed user-script
+            // load, including missing includes. Later callback exceptions
+            // retain the existing abortOnUncaughtException policy.
+            if (isUserLoaded()) { emit errorLoadingScript(getFilename()); }
 
             qCWarning(scriptengine) << "Engine has uncaught exception, stopping";
             stop();
@@ -1247,6 +1288,140 @@ void ScriptManager::run() {
     }
 }
 
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+thread_local QVariantMap ScriptManager::_featureNativeCallContext;
+
+QVariantMap ScriptManager::featureNativeCallContext() { return _featureNativeCallContext; }
+
+ScriptManager::FeatureNativeCallScope::FeatureNativeCallScope(const QVariantMap& original) :
+    _previous(_featureNativeCallContext) {
+    _featureNativeCallContext=original;
+}
+
+ScriptManager::FeatureNativeCallScope::FeatureNativeCallScope(ScriptManager* manager, const QByteArray& method, int originalScriptId) :
+    _previous(_featureNativeCallContext) {
+    _featureNativeCallContext.clear();
+    if (!manager || !manager->_featureWorkEnabled || QThread::currentThread()!=manager->thread()
+            || (method!="overrideAnimation" && method!="restoreAnimation" && method!="featureCaptureEvent")
+            || manager->_featureNativeCallSequence>=1000000000) { return; }
+    const auto membership=manager->featureLoadMembership();const auto code=manager->featureSourceIdentity();
+    if (membership.isEmpty() || code.isEmpty() || !membership.value("assigned").toBool()
+            || !code.value("submitted").toBool()) { return; }
+    const auto compilation=manager->_e2eRequiredModules.compilation(originalScriptId);
+    _featureNativeCallContext={{"callerVersion",2},{"method",QString::fromLatin1(method)},
+        {"sequence",static_cast<qulonglong>(++manager->_featureNativeCallSequence)},
+        {"invokedEpochMs",QDateTime::currentMSecsSinceEpoch()},{"manager",membership},{"code",code},
+        {"compilation",compilation.isEmpty() ? QVariant() : QVariant(compilation)}};
+    if (method=="featureCaptureEvent") {
+        _featureNativeCallContext.insert("snapshotWork",manager->featureCaptureWorkObservation(originalScriptId));
+    }
+}
+
+ScriptManager::FeatureNativeCallScope::~FeatureNativeCallScope() { _featureNativeCallContext=_previous; }
+
+QVariantMap ScriptManager::featureCaptureWorkObservation(int originalScriptId) const {
+    if (!_featureWorkEnabled || !_featureWorkValid || QThread::currentThread()!=thread() || originalScriptId<=0
+            || _timerFunctionMap.size()>256 || !_featureWorkActivity.contains(originalScriptId)) { return {}; }
+    QVariantList timers;
+    for (const auto& entry:_timerFunctionMap) {
+        const auto& timer=entry.second.first;
+        if (!timer || timer->thread()!=QThread::currentThread() || entry.first<=0) { return {}; }
+        if (entry.second.second.featureFunctionScriptId!=originalScriptId) { continue; }
+        timers.append(QVariantMap{{"handle",entry.first},{"active",timer->isActive()},
+            {"singleShot",timer->isSingleShot()},{"intervalMs",timer->interval()},{"remainingMs",timer->remainingTime()}});
+    }
+    const auto& activity=_featureWorkActivity.value(originalScriptId);
+    return {{"snapshotScriptWorkVersion",1},{"scriptId",originalScriptId},{"capturedEpochMs",QDateTime::currentMSecsSinceEpoch()},
+        {"timers",timers},{"signalCallbacks",static_cast<qulonglong>(activity.signalCallbacks)},
+        {"timerCallbacks",static_cast<qulonglong>(activity.timerCallbacks)},
+        {"signalInvocations",static_cast<qulonglong>(activity.signalInvocations)},
+        {"timerInvocations",static_cast<qulonglong>(activity.timerInvocations)},
+        {"timerRegistrations",static_cast<qulonglong>(activity.timerRegistrations)}};
+}
+
+void ScriptManager::featureCallbackBoundary(bool timer, bool entering, int scriptId) {
+    if (!_featureWorkValid) { return; }
+    if (QThread::currentThread()!=thread() || scriptId<0
+            || (!_featureWorkActivity.contains(scriptId) && _featureWorkActivity.size()>=1024)) { _featureWorkValid=false;return; }
+    auto& activity=_featureWorkActivity[scriptId];
+    auto& count=timer ? _featureTimerCallbacks : _featureSignalCallbacks;
+    auto& active=timer ? activity.timerCallbacks : activity.signalCallbacks;
+    auto& calls=timer ? activity.timerInvocations : activity.signalInvocations;
+    if ((entering && (count>=1000000000 || active>=1000000000 || calls>=1000000000))
+            || (!entering && (count==0 || active==0))) { _featureWorkValid=false;return; }
+    if (entering) { ++count;++active;++calls; } else { --count;--active; }
+}
+
+void ScriptManager::featureTimerRegistered(int scriptId) {
+    if (!_featureWorkEnabled || !_featureWorkValid) { return; }
+    if (QThread::currentThread()!=thread() || scriptId<0
+            || (!_featureWorkActivity.contains(scriptId) && _featureWorkActivity.size()>=1024)) { _featureWorkValid=false;return; }
+    auto& activity=_featureWorkActivity[scriptId];
+    if (activity.timerRegistrations>=1000000000) { _featureWorkValid=false;return; }
+    ++activity.timerRegistrations;
+}
+
+QVariantMap ScriptManager::featureWorkObservation(const QString& requestId) {
+    if (!_featureWorkEnabled || !_featureWorkValid || !thread() || !thread()->isRunning()
+            || !isRunning() || isStopping() || isFinished() || _isDoneRunning) { return {}; }
+    std::lock_guard<std::mutex> lock(_featureWorkMutex);
+    if (requestId==_featureWorkRequest) {
+        return _featureWorkPending ? QVariantMap{{"pending",true}} : _featureWorkResult;
+    }
+    if (_featureWorkPending || _featureWorkSequence>=1000000000) { return {}; }
+    _featureWorkRequest=requestId;_featureWorkResult.clear();_featureWorkPending=true;
+    const auto sequence=++_featureWorkSequence;
+    const auto requested=QDateTime::currentMSecsSinceEpoch();
+    // This normal-priority owner-thread barrier follows already posted Qt
+    // input deliveries. It never blocks the GUI or forwards a product input.
+    const bool posted=QMetaObject::invokeMethod(this,[this,requestId,sequence,requested] {
+        QVariantMap result;
+        if (QThread::currentThread()==thread() && _featureWorkValid && isRunning()
+                && !isStopping() && !isFinished() && !_isDoneRunning && _timerFunctionMap.size()<=256) {
+            const auto membership=featureLoadMembership();const auto code=featureSourceIdentity();const auto compiled=featureCompiledSources();
+            QVariantList timers,activity;
+            bool complete=!membership.isEmpty() && !code.isEmpty() && _engine && compiled.value("complete").toBool()
+                && _featureWorkActivity.size()<=1024;
+            for (const auto& entry:_timerFunctionMap) {
+                const auto& timer=entry.second.first;
+                if (!timer || timer->thread()!=QThread::currentThread() || entry.first<=0) { complete=false;break; }
+                timers.append(QVariantMap{{"handle",entry.first},{"active",timer->isActive()},
+                    {"singleShot",timer->isSingleShot()},{"intervalMs",timer->interval()},{"remainingMs",timer->remainingTime()},
+                    {"functionScriptId",entry.second.second.featureFunctionScriptId}});
+            }
+            for (auto it=_featureWorkActivity.cbegin();it!=_featureWorkActivity.cend();++it) {
+                const auto& original=it.value();
+                activity.append(QVariantMap{{"scriptId",it.key()},
+                    {"signalCallbacks",static_cast<qulonglong>(original.signalCallbacks)},
+                    {"timerCallbacks",static_cast<qulonglong>(original.timerCallbacks)},
+                    {"signalInvocations",static_cast<qulonglong>(original.signalInvocations)},
+                    {"timerInvocations",static_cast<qulonglong>(original.timerInvocations)},
+                    {"timerRegistrations",static_cast<qulonglong>(original.timerRegistrations)}});
+            }
+            if (complete && _featureWorkValid) {
+                const auto captured=QDateTime::currentMSecsSinceEpoch();
+                if (captured>=requested) {
+                    result={{"manager",membership},{"code",code},{"compiled",compiled},{"work",QVariantMap{
+                        {"scriptWorkVersion",2},{"requestId",requestId},{"sequence",static_cast<qulonglong>(sequence)},
+                        {"requestedEpochMs",requested},{"capturedEpochMs",captured},
+                        {"signalCallbacks",static_cast<qulonglong>(_featureSignalCallbacks)},
+                        {"timerCallbacks",static_cast<qulonglong>(_featureTimerCallbacks)},
+                        {"evaluating",_engine->isEvaluating()},{"timers",timers},{"activity",activity},
+                        {"timerEntries",static_cast<int>(_timerFunctionMap.size())},
+                        {"activityEntries",_featureWorkActivity.size()}}}};
+                }
+            }
+        }
+        std::lock_guard<std::mutex> completed(_featureWorkMutex);
+        if (_featureWorkRequest==requestId && _featureWorkPending) {
+            _featureWorkResult=result;_featureWorkPending=false;
+        }
+    },Qt::QueuedConnection);
+    if (!posted) { _featureWorkPending=false;_featureWorkValid=false;return {}; }
+    return {{"pending",true}};
+}
+#endif
+
 // NOTE: This is private because it must be called on the same thread that created the timers, which is why
 // we want to only call it in our own run "shutdown" processing.
 void ScriptManager::stopAllTimers() {
@@ -1328,6 +1503,9 @@ void ScriptManager::timerFired(int handle) {
     // call the associated JS function, if it exists
     if (data.function.isValid()) {
         PROFILE_RANGE(script, __FUNCTION__);
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+        FeatureCallbackScope featureCallback(this,true,data.featureFunctionScriptId);
+#endif
         auto preTimer = p_high_resolution_clock::now();
         callWithEnvironment(data.definingEntityIdentifier, data.definingSandboxURL, data.function, data.function, ScriptValueList(), data.consentRequest);
         auto postTimer = p_high_resolution_clock::now();
@@ -1346,10 +1524,22 @@ int ScriptManager::setupTimerWithInterval(const ScriptValue& function, int inter
     int handle = _timerHandleCounter++;
 
     // create the timer, add it to the map, and start it
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    if (_featureWorkEnabled && _timerFunctionMap.contains(handle)) { _featureWorkValid=false; }
+#endif
     CallbackData timerData = { function, currentEntityIdentifier, currentSandboxURL, _currentEntityScriptConsentRequest };
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    if (_featureWorkEnabled) {
+        const auto engineV8=dynamic_cast<ScriptEngineV8*>(_engine.get());
+        timerData.featureFunctionScriptId=engineV8 ? engineV8->featureFunctionScriptId(function) : 0;
+    }
+#endif
     auto& newTimer =
         _timerFunctionMap.emplace(handle, std::make_pair(std::make_unique<QTimer>(), timerData)).first->second.first;
     newTimer->setSingleShot(isSingleShot);
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    featureTimerRegistered(timerData.featureFunctionScriptId);
+#endif
 
     // The default timer type is not very accurate below about 200ms http://doc.qt.io/qt-5/qt.html#TimerType-enum
     static const int MIN_TIMEOUT_FOR_COARSE_TIMER = 200;
@@ -1740,6 +1930,9 @@ ScriptValue ScriptManager::require(const QString& moduleId) {
     auto parent = currentModule();
 
     auto throwModuleError = [&](const QString& modulePath, const ScriptValue& error) {
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+        _e2eRequiredModules.record(modulePath, false, false);
+#endif
         cache.setProperty(modulePath, _engine->nullValue());
         if (!error.isNull()) {
 #ifdef DEBUG_JS_MODULES
@@ -1775,6 +1968,9 @@ ScriptValue ScriptManager::require(const QString& moduleId) {
 
     auto exports = module.property("exports");
     if (!invalidateCache && exports.isObject()) {
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+        _e2eRequiredModules.record(modulePath, module.property("loaded").toBool(), true);
+#endif
         // we have found a cached module -- just need to possibly register it with current parent
         qCDebug(scriptengine_module) << QString("require - using cached module for '%1' (loaded: %2)")
             .arg(moduleId).arg(module.property("loaded").toString());
@@ -1820,6 +2016,9 @@ ScriptValue ScriptManager::require(const QString& moduleId) {
 
     // mark as fully-loaded
     module.setProperty("loaded", true, READONLY_PROP_FLAGS);
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    _e2eRequiredModules.record(modulePath, true, false);
+#endif
 
     // set up a new reference point for detecting cache key deletion
     cacheMeta.setProperty(modulePath, module);

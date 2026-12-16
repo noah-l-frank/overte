@@ -17,7 +17,7 @@ TestCase {
     Component {
         id: factory
         Production.PhoneEmote {
-            onSendToScript: testCase.events.push(JSON.parse(JSON.stringify(message)))
+            onSendToScript: function(message) { testCase.events.push(JSON.parse(JSON.stringify(message))) }
         }
     }
     function init() {
@@ -34,6 +34,10 @@ TestCase {
     function cleanup() { page = null }
     function button(name) {
         tryVerify(function() { return findChild(page, "PhoneEmoteButton_" + name) !== null }, 2000)
+        var grid = findChild(page, "PhoneEmoteGrid")
+        verify(grid !== null, "Use the actual Phone adaptive grid")
+        grid.positionViewAtIndex(agreed.indexOf(name), GridView.Contain)
+        waitForRendering(page)
         return findChild(page, "PhoneEmoteButton_" + name)
     }
     function test_actualMouseDispatchForAllTenAndStatusFeedback() {

@@ -43,6 +43,9 @@
 #include "MainWindow.h"
 #include "Snapshot.h"
 #include "SnapshotUploader.h"
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+#include <PhoneSnapshotUploadEvidence.h>
+#endif
 #include "SnapshotAnimated.h"
 #include "SnapshotStorage.h"
 #include <QMutexLocker>
@@ -50,6 +53,15 @@
 #include <QGuiApplication>
 #include <QFutureWatcher>
 #include <QRegularExpression>
+#include <algorithm>
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+#include "../../../tests/device/native/PhoneSnapshotHistory.h"
+#include "../../../tests/device/native/PhoneSnapshotCaptureFiles.h"
+#include "../../../tests/device/native/PhoneSnapshotScriptHistory.h"
+#include "../../../tests/device/native/PhoneSnapshotSettingsLease.h"
+#include <SettingManager.h>
+#include <ScriptManager.h>
+#endif
 
 // filename format: overte-snap-by-%username%-on-%date%_%time%_@-%location%.png
 // %1 <= username, %2 <= date and time, %3 <= current location
@@ -62,6 +74,17 @@ static const int SNAPSHOT_360_TIMER_INTERVAL = 350;
 static const QList<QString> SUPPORTED_IMAGE_FORMATS = { "jpg", "jpeg", "png", "webp" };
 
 Snapshot::Snapshot() {
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+    _featureSnapshotHistory=std::make_shared<overte::e2e::PhoneSnapshotHistory>();
+    _featureSnapshotScriptHistory=std::make_shared<overte::e2e::PhoneSnapshotScriptHistory>();
+    connect(this,&Snapshot::captureStatusChanged,this,[this](const QString& id,const QString& phase,const QString& path,const QString& error) {
+        _featureSnapshotHistory->record("capture-status",id,phase,path,error);
+        overte::e2e::PhoneSnapshotCaptureFiles::get().terminal(id,phase,path);
+    });
+    connect(this,&Snapshot::uploadStatusChanged,this,[this](const QString& path,const QString& status,const QString& error) {
+        _featureSnapshotHistory->record("upload-status",path,status,path,error);
+    });
+#endif
     _snapshotTimer.setSingleShot(false);
     _snapshotTimer.setTimerType(Qt::PreciseTimer);
     _snapshotTimer.setInterval(SNAPSHOT_360_TIMER_INTERVAL);
@@ -112,8 +135,76 @@ SnapshotCapture Snapshot::beginCapture(const QString& requestId) {
         return {};
     }
     _captures.insert(requestId, capture);
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+    _featureSnapshotHistory->record("capture-begin",requestId);
+    overte::e2e::PhoneSnapshotCaptureFiles::get().begin(requestId);
+#endif
     return capture;
 }
+
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+void Snapshot::featureCaptureEvent(const QString& kind,const QString& id,const QString& mode,int revision) {
+    _featureSnapshotScriptHistory->record(kind,id,mode,revision,ScriptManager::featureNativeCallContext());
+}
+
+QVariantMap Snapshot::featureSnapshotSettings(const QVariantMap& command,bool closed) {
+    using Lease=overte::e2e::PhoneSnapshotSettingsLease;
+    if (QThread::currentThread()!=thread() || !QCoreApplication::arguments().contains("--testScript")
+            || !DependencyManager::isSet<Setting::Manager>()) { return {}; }
+    if (!Lease::validCommand(command)) { return {}; }
+    const auto json=QJsonObject::fromVariantMap(command);const auto run=json.value("runId").toString();
+    auto owner=_featureSnapshotSettingsScopes.value(run);
+    if (!owner) {
+        if (json.value("operation")!=QJsonValue("capture") || !closed || _featureSnapshotSettingsScopes.size()>=32) { return {}; }
+        for (const auto& other:_featureSnapshotSettingsScopes) { if (!other || !other->retired()) { return {}; } }
+        owner=std::make_shared<Lease>();_featureSnapshotSettingsScopes.insert(run,owner);
+    }
+    const auto manager=DependencyManager::get<Setting::Manager>();
+    const auto read=[&]() -> QVariantMap {
+        // Read the real typed Handle first, including its original unset state.
+        // Its ordinary lazy initialization precedes the captured raw map.
+        const bool set=_snapshotFormat.isSet();const auto value=_snapshotFormat.get();
+        return {{"format",QVariantMap{{"set",set},{"value",value}}},{"entries",manager->featureSnapshotEntries()}};
+    };
+    const auto entries=[&](const QVariantMap& expected,const QVariantMap& original) {
+        return manager->featureRestoreSnapshotEntries(expected,original);
+    };
+    const auto format=[&](const QVariantMap& original) {
+        if (original.value("set").toBool()) { _snapshotFormat.set(original.value("value").toString()); }
+        else { _snapshotFormat.remove(); }
+        return _snapshotFormat.isSet()==original.value("set").toBool() && _snapshotFormat.get()==original.value("value").toString();
+    };
+    return owner->request(command,closed,read,[&](const QVariantMap& expected,const QVariantMap& original) {
+        return overte::e2e::restoreSnapshotSettings(expected,original,read,entries,format);
+    });
+}
+
+QVariantMap Snapshot::featureSnapshotObservation() {
+    if (QThread::currentThread()!=thread() || !QCoreApplication::arguments().contains("--testScript")) { return {}; }
+    QVariantList captures;QStringList uploads;QVariantMap history;
+    {
+        QMutexLocker lock(&_captureMutex);
+        auto ids=_captures.keys();std::sort(ids.begin(),ids.end());
+        if (ids.size()>8) { return {}; }
+        for (const auto& id:ids) {
+            const auto capture=_captures.value(id);if (!capture || capture->id!=id) { return {}; }
+            const auto state=capture->state.load();
+            captures.append(QVariantMap{{"id",id},{"state",state==SnapshotCaptureRequest::State::Active ? "active"
+                : state==SnapshotCaptureRequest::State::Cancelled ? "cancelled" : "completed"},{"announced",capture->announced.load()}});
+        }
+        // beginCapture records under this same lock, so a concurrent insertion
+        // cannot fall between the current inventory and its original history.
+        history=_featureSnapshotHistory->snapshot();
+    }
+    if (_uploads.size()>64) { return {}; }
+    for (auto it=_uploads.begin();it!=_uploads.end();++it) { if (it.value()) { uploads.append(it.key()); } }
+    std::sort(uploads.begin(),uploads.end());
+    if (history.isEmpty()) { return {}; }
+    return {{"phoneSnapshotObservationVersion",1},{"nativeReview",nativeReviewEnabled()},
+        {"storageRoot",overte::snapshot::storageRoot()},{"captures",captures},{"uploads",uploads},{"history",history},
+        {"scriptHistory",_featureSnapshotScriptHistory->snapshot()}};
+}
+#endif
 
 void Snapshot::captureStatus(const SnapshotCapture& capture, const QString& phase, const QString& path, const QString& error) {
     if (!capture || !capture->current()) { return; }
@@ -217,8 +308,18 @@ void Snapshot::save360Snapshot(const glm::vec3& cameraPosition,
     _snapshotFilename = filename;
     _notify360 = notify;
     _cubemapOutputFormat = cubemapOutputFormat;
-    SecondaryCameraJobConfig* secondaryCameraRenderConfig =
-        static_cast<SecondaryCameraJobConfig*>(qApp->getRenderEngine()->getConfiguration()->getConfig("SecondaryCamera"));
+    const auto renderEngine = qApp->getRenderEngine();
+    const auto renderConfig = renderEngine ? renderEngine->getConfiguration() : nullptr;
+    auto secondaryCameraRenderConfig = qobject_cast<SecondaryCameraJobConfig*>(
+        renderConfig ? renderConfig->getConfig("SecondaryCamera") : nullptr);
+    if (!secondaryCameraRenderConfig) {
+        const auto unavailableCapture = _capture360;
+        _capture360.reset();
+        captureStatus(unavailableCapture, "error", {}, "secondary-camera-unavailable");
+        return;
+    }
+
+    _secondaryCamera360 = secondaryCameraRenderConfig;
 
     // Save initial values of secondary camera render config
     _oldEnabled = secondaryCameraRenderConfig->isEnabled();
@@ -277,7 +378,20 @@ void Snapshot::takeNextSnapshot() {
                     _imageArray[_snapshotIndex] = snapshot;
                 }
 
-                SecondaryCameraJobConfig* config = static_cast<SecondaryCameraJobConfig*>(qApp->getRenderEngine()->getConfiguration()->getConfig("SecondaryCamera"));
+                const auto renderEngine = qApp->getRenderEngine();
+                const auto renderConfig = renderEngine ? renderEngine->getConfiguration() : nullptr;
+                auto config = qobject_cast<SecondaryCameraJobConfig*>(
+                    renderConfig ? renderConfig->getConfig("SecondaryCamera") : nullptr);
+                if (!config || config != _secondaryCamera360.data()) {
+                    _snapshotTimer.stop();
+                    restoreSecondaryCamera();
+                    _taking360Snapshot = false;
+                    _waitingOnSnapshot = false;
+                    _capture360.reset();
+                    for (auto& image : _imageArray) { image = {}; }
+                    captureStatus(capture, "error", {}, "secondary-camera-unavailable");
+                    return;
+                }
                 if (_snapshotIndex == 0) {
                     // Setup for Front Image capture
                     config->setOrientation(CAMERA_ORIENTATION_FRONT);
@@ -331,7 +445,11 @@ void Snapshot::takeNextSnapshot() {
 }
 
 void Snapshot::restoreSecondaryCamera() {
-        SecondaryCameraJobConfig* config = static_cast<SecondaryCameraJobConfig*>(qApp->getRenderEngine()->getConfiguration()->getConfig("SecondaryCamera"));
+        // Restore the exact camera modified by this capture, never a replacement
+        // renderer's camera. QPointer also handles destruction during capture.
+        auto config = _secondaryCamera360.data();
+        _secondaryCamera360.clear();
+        if (!config) { return; }
         config->resetSizeSpectatorCamera(_oldTextureWidth, _oldTextureHeight);
         config->setProperty("attachedEntityId", _oldAttachedEntityId);
         config->setProperty("vFoV", _oldvFoV);
@@ -474,6 +592,9 @@ QImage Snapshot::convertToEquirectangular(std::array<QImage, 6> images, Snapshot
 
 void Snapshot::complete360(const QImage& image, const QString& filename, bool notify, const SnapshotCapture& capture) {
     if (!capture->current()) { return; }
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+    overte::e2e::PhoneSnapshotCaptureFiles::Scope originalFileScope(capture->id);
+#endif
     const auto path = saveSnapshot(image, filename);
     if (path.isEmpty()) { captureStatus(capture, "error", {}, "save-failed"); return; }
     emit DependencyManager::get<WindowScriptingInterface>()->snapshot360Taken(path, notify);
@@ -571,8 +692,14 @@ QFile* Snapshot::savedFileForSnapshot(QImage& shot,
             snapshotFullPath.append(filename);
 
             if (nativeReviewEnabled() && QFileInfo(snapshotFullPath).isSymLink()) { return nullptr; }
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+            auto originalFileTicket=overte::e2e::PhoneSnapshotCaptureFiles::get().opening(snapshotFullPath,overte::snapshot::storageRoot());
+#endif
             QFile* imageFile = new QFile(snapshotFullPath);
             while (!imageFile->open(QIODevice::WriteOnly)) {
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+                overte::e2e::PhoneSnapshotCaptureFiles::get().openFailed(originalFileTicket);
+#endif
                 delete imageFile;
                 if (nativeReviewEnabled()) { return nullptr; }
                 // It'd be better for the directory chooser to restore the cursor to its previous state
@@ -595,13 +722,36 @@ QFile* Snapshot::savedFileForSnapshot(QImage& shot,
                 }
                 snapshotFullPath.append(filename);
 
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+                originalFileTicket=overte::e2e::PhoneSnapshotCaptureFiles::get().opening(snapshotFullPath,overte::snapshot::storageRoot());
+#endif
                 imageFile = new QFile(snapshotFullPath);
             }
 
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+            overte::e2e::PhoneSnapshotCaptureFiles::get().opened(originalFileTicket,imageFile->handle());
+#endif
             if (!shot.save(imageFile, nullptr, imageQuality)) {
-                imageFile->close(); imageFile->remove(); delete imageFile; return nullptr;
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+                overte::e2e::PhoneSnapshotCaptureFiles::get().beforeClose(originalFileTicket,imageFile->handle());
+#endif
+                imageFile->close();
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+                overte::e2e::PhoneSnapshotCaptureFiles::get().closed(originalFileTicket,imageFile->isOpen());
+                const bool actualRemoved=imageFile->remove();
+                overte::e2e::PhoneSnapshotCaptureFiles::get().removed(originalFileTicket,actualRemoved);
+#else
+                imageFile->remove();
+#endif
+                delete imageFile; return nullptr;
             }
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+            overte::e2e::PhoneSnapshotCaptureFiles::get().beforeClose(originalFileTicket,imageFile->handle());
+#endif
             imageFile->close();
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+            overte::e2e::PhoneSnapshotCaptureFiles::get().closed(originalFileTicket,imageFile->isOpen());
+#endif
 
             return imageFile;
         }
@@ -648,14 +798,24 @@ void Snapshot::uploadSnapshot(const QString& filename, const QUrl& href) {
     }
     SnapshotUploader* uploader = new SnapshotUploader(url, filename);
 
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+    QFile* file = new overte::e2e::PhoneSnapshotUploadFile(filename,uploader->featureUploadJob());
+#else
     QFile* file = new QFile(filename);
+#endif
     if (!file->open(QIODevice::ReadOnly) || file->size() <= 0) {
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+        overte::e2e::PhoneSnapshotUploadEvidence::get().change(uploader->featureUploadJob(),"terminal","error","file-unavailable");
+#endif
         delete file; delete uploader;
         emit DependencyManager::get<WindowScriptingInterface>()->snapshotShared(true, "Snapshot file is unavailable");
         emit uploadStatusChanged(filename, "error", "file-unavailable");
         return;
     }
 
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+    overte::e2e::PhoneSnapshotUploadEvidence::get().file(uploader->featureUploadJob(),file);
+#endif
     QHttpPart imagePart;
     const QString suffix = QFileInfo(filename).suffix().toLower();
     const QString mime = suffix == "gif" ? "image/gif" : suffix == "png" ? "image/png" : suffix == "webp" ? "image/webp" : "image/jpeg";
@@ -667,6 +827,9 @@ void Snapshot::uploadSnapshot(const QString& filename, const QUrl& href) {
     QHttpMultiPart* multiPart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
     file->setParent(multiPart);  // we cannot delete the file now, so delete it with the multiPart
     multiPart->append(imagePart);
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+    overte::e2e::PhoneSnapshotUploadEvidence::get().multipart(uploader->featureUploadJob(),multiPart);
+#endif
 
     auto accountManager = DependencyManager::get<AccountManager>();
     if (!_uploadContextConnected) {
@@ -676,10 +839,16 @@ void Snapshot::uploadSnapshot(const QString& filename, const QUrl& href) {
         connect(accountManager.data(), &AccountManager::usernameChanged, this, &Snapshot::cancelUploads);
     }
     _uploads.insert(filename, uploader);
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+    _featureSnapshotHistory->record("upload-begin",filename,{},filename);
+#endif
     connect(uploader, &SnapshotUploader::finished, this, &Snapshot::uploadStatusChanged);
     connect(uploader, &QObject::destroyed, this, [this, filename] { if (!_uploads.value(filename)) { _uploads.remove(filename); } });
     JSONCallbackParameters callbackParams(uploader, "uploadSuccess", "uploadFailure");
     callbackParams.requestTicket = uploader->nextTicket();
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+    callbackParams.phoneSnapshotUploadJob=uploader->featureUploadJob();callbackParams.phoneSnapshotUploadStage="image";
+#endif
 
     accountManager->sendRequest(SNAPSHOT_UPLOAD_URL, AccountManagerAuth::Required, QNetworkAccessManager::PostOperation,
                                 callbackParams, nullptr, multiPart);

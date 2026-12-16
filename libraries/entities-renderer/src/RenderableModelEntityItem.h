@@ -16,6 +16,10 @@
 
 #include <QString>
 #include <QStringList>
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include <QMutex>
+#include <QMutexLocker>
+#endif
 
 #include <ModelEntityItem.h>
 #include <AnimationCache.h>
@@ -40,6 +44,11 @@ protected:
     ModelEntityWrapper(const EntityItemID& entityItemID) : Parent(entityItemID) {}
     void setModel(const ModelPointer& model);
     ModelPointer getModel() const;
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+public:
+    ModelPointer e2eAvatarEntityModel() const { return getModel(); }
+protected:
+#endif
 
     bool _needsInitialSimulation { true };
 private:
@@ -52,6 +61,16 @@ class RenderableModelEntityItem : public ModelEntityWrapper {
     friend class render::entities::ModelEntityRenderer;
     using Parent = ModelEntityWrapper;
 public:
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    QVariantMap e2eOriginalModelObservation() const {
+        QMutexLocker locker(&_e2eCreateModelMutex);return _e2eCreateModel;
+    }
+private:
+    void e2eRecordOriginalModel();
+    mutable QMutex _e2eCreateModelMutex;
+    QVariantMap _e2eCreateModel;
+public:
+#endif
     static EntityItemPointer factory(const EntityItemID& entityID, const EntityItemProperties& properties);
 
     RenderableModelEntityItem(const EntityItemID& entityItemID, bool dimensionsInitialized);

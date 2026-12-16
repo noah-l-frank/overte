@@ -12,6 +12,9 @@
 //
 
 #include "EntityScriptingInterface.h"
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include "FeatureAvatarEntityOrigins.h"
+#endif
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/transform.hpp>
@@ -335,7 +338,6 @@ EntityItemProperties convertPropertiesToScriptSemantics(const EntityItemProperti
     scriptSideProperties.setLocalRotation(entitySideProperties.getRotation());
     scriptSideProperties.setLocalVelocity(entitySideProperties.getVelocity());
     scriptSideProperties.setLocalAngularVelocity(entitySideProperties.getAngularVelocity());
-    scriptSideProperties.setLocalDimensions(entitySideProperties.getDimensions());
 
     bool success;
     glm::vec3 worldPosition = SpatiallyNestable::localToWorld(entitySideProperties.getPosition(),
@@ -358,18 +360,15 @@ EntityItemProperties convertPropertiesToScriptSemantics(const EntityItemProperti
                                                                                     entitySideProperties.getParentJointIndex(),
                                                                                     scalesWithParent,
                                                                                     success);
-    glm::vec3 worldDimensions = SpatiallyNestable::localToWorldDimensions(entitySideProperties.getDimensions(),
-                                                                          entitySideProperties.getParentID(),
-                                                                          entitySideProperties.getParentJointIndex(),
-                                                                          scalesWithParent,
-                                                                          success);
-
-
+    // Dimension copy getters/setters already provide both frames, unlike the
+    // position/rotation fields above. Copy getters clear the changed flags;
+    // retain their local value instead of converting the world value again.
+    scriptSideProperties.setLocalDimensions(entitySideProperties.getLocalDimensions());
     scriptSideProperties.setPosition(worldPosition);
     scriptSideProperties.setRotation(worldRotation);
     scriptSideProperties.setVelocity(worldVelocity);
     scriptSideProperties.setAngularVelocity(worldAngularVelocity);
-    scriptSideProperties.setDimensions(worldDimensions);
+    scriptSideProperties.setDimensions(entitySideProperties.getDimensions());
 
     return scriptSideProperties;
 }
@@ -425,13 +424,11 @@ EntityItemProperties convertPropertiesFromScriptSemantics(const EntityItemProper
     }
 
     if (scriptSideProperties.localDimensionsChanged()) {
-        entitySideProperties.setDimensions(scriptSideProperties.getLocalDimensions());
-    } else if (scriptSideProperties.dimensionsChanged()) {
-        glm::vec3 localDimensions = SpatiallyNestable::worldToLocalDimensions(entitySideProperties.getDimensions(),
-                                                                              entitySideProperties.getParentID(),
-                                                                              entitySideProperties.getParentJointIndex(),
-                                                                              scalesWithParent, success);
-        entitySideProperties.setDimensions(localDimensions);
+        // EntityItem::setProperties consumes scaled dimensions. Convert a
+        // local edit once; ordinary dimensions already have the native frame.
+        entitySideProperties.setDimensions(SpatiallyNestable::localToWorldDimensions(
+            scriptSideProperties.getLocalDimensions(), entitySideProperties.getParentID(),
+            entitySideProperties.getParentJointIndex(), scalesWithParent, success));
     }
 
     return entitySideProperties;
@@ -709,6 +706,13 @@ QUuid EntityScriptingInterface::addEntityInternal(const EntityItemProperties& pr
     // queue the packet
     if (success) {
         queueEntityMessage(PacketType::EntityAdd, id, propertiesWithSimID);
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+        if (entityHostType==entity::HostType::AVATAR && propertiesWithSimID.getType()==EntityTypes::Model) {
+            EntityItemPointer original;if (_entityTree) { _entityTree->withReadLock([&] { original=_entityTree->findEntityByEntityItemID(id); }); }
+            overte::e2e::FeatureAvatarEntityOrigins::instance().added(id,propertiesWithSimID.getModelURL(),
+                propertiesWithSimID.getParentID(),propertiesWithSimID.getParentJointIndex(),bool(original),original);
+        }
+#endif
         return id;
     } else {
         return QUuid();

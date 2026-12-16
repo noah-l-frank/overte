@@ -13,8 +13,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.MotionEvent;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 import android.view.InputDevice;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
@@ -31,6 +34,7 @@ import androidx.webkit.WebMessageCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import org.json.JSONObject;
+import org.json.JSONArray;
 
 import java.io.ByteArrayInputStream;
 import java.lang.ref.WeakReference;
@@ -38,6 +42,9 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.UUID;
+import java.security.MessageDigest;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Shared native HTML runtime; product hosts own presentation and OS prompts. */
@@ -50,8 +57,10 @@ public final class EmbeddedWebView {
     private static WeakReference<EmbeddedWebHost> host = new WeakReference<>(null);
     private static final ConcurrentHashMap<Long, PendingCreation> CREATING = new ConcurrentHashMap<>();
     private static final class PendingCreation {
-        final EmbeddedWebHost owner; final Activity activity; final long revision; WebTextureRenderer renderer;
-        PendingCreation(EmbeddedWebHost owner, long revision) { this.owner = owner; this.activity = owner.activity(); this.revision = revision; }
+        final EmbeddedWebHost owner; final Activity activity; final long revision; final String originalSource; WebTextureRenderer renderer;
+        PendingCreation(EmbeddedWebHost owner, long revision, String originalSource) {
+            this.owner = owner; this.activity = owner.activity(); this.revision = revision; this.originalSource = originalSource;
+        }
     }
     private EmbeddedWebView() { }
 
@@ -70,6 +79,8 @@ public final class EmbeddedWebView {
         nativeForeground(foreground);
         for (Instance instance : new ArrayList<>(VIEWS.values())) {
             instance.document.grant(nativeLifecycleRevision(instance.handle));
+            if (foreground && !instance.destroyedDocument) instance.prepareResources(instance.view.getUrl());
+            else instance.resources.revoke();
             if (!foreground) { instance.suspend(); }
             else if (instance.visible) { if (instance.destroyedDocument) instance.reportSuspended();
                 else { instance.view.setVisibility(View.VISIBLE); instance.view.onResume(); instance.authorize(); instance.armTexture(); instance.commitAudio(); instance.publish(); } }
@@ -96,6 +107,12 @@ public final class EmbeddedWebView {
         if (Looper.myLooper() != Looper.getMainLooper()) throw new IllegalStateException("UI thread required");
     }
     private static native void nativeInitialize();
+    private static native boolean nativeFeatureEnabled();
+    private static native void nativeFeatureDOMResult(long handle,long grant,long page,String document,String requestId,String result);
+    private static native void nativeFeatureFinished(long handle,long grant,long page,String document);
+    private static native void nativeFeatureHTTPError(long handle,long grant,long page,String document,int status);
+    private static native void nativeFeatureWorldInput(String requestId, boolean delivered);
+    private static native void nativeFeatureRuntimeResult(String requestId,String result);
     private static native void nativeForeground(boolean active);
     private static native long nativeGeneration(long handle);
     private static native long nativeLifecycleRevision(long handle);
@@ -114,8 +131,11 @@ public final class EmbeddedWebView {
     private static native void nativeResult(long handle, long grant, long page, long request, String json);
     private static native void nativeCreated(long handle, long revision, boolean created);
     private static native void nativeFrame(long handle, long grant, long page, ByteBuffer pixels, int width, int height);
-    private static native byte[] nativeResource(long handle, long grant, String url);
-    private static native String nativeResourceMime(long handle, long grant, String url);
+    private static native long nativeBeginResourceLoad(long handle, long creation, long grant, long page, String document);
+    private static native boolean nativeBindResourcePage(long handle, long creation, long grant, long load, long pendingPage, long actualPage, String document);
+    private static native boolean nativeResourceCurrent(long handle, long creation, long grant, long load, long page);
+    private static native WebResourceLease.Response nativeRequest(long handle, long creation, long grant, long load, long page,
+                                                                 String url, boolean mainFrame, String method);
 
     private interface Command { void run(Instance instance); }
     private static void post(long handle, Command command) { post(handle, command, false); }
@@ -157,7 +177,7 @@ public final class EmbeddedWebView {
             Instance suspended = VIEWS.get(handle);
             WebNavigationArchive history = suspended != null && suspended.destroyedDocument ? suspended.archive : null;
             destroyOnMain(handle);
-            PendingCreation creation = new PendingCreation(owner, grant);
+            PendingCreation creation = new PendingCreation(owner, grant, url);
             CREATING.put(handle, creation);
             Runnable finish = () -> {
                 if (CREATING.get(handle) != creation) return;
@@ -190,6 +210,7 @@ public final class EmbeddedWebView {
                     instance.clip = new Rect(clipX, clipY, clipX + clipWidth, clipY + clipHeight);
                     instance.resize(width, height);
                     VIEWS.put(handle, instance);
+                    if (!instance.prepareResources(url)) throw new IllegalStateException("Resource lease denied");
                     instance.configureBridge(url);
                     view.setWebViewClient(instance.client);
                     view.setWebChromeClient(instance.chrome);
@@ -241,11 +262,17 @@ public final class EmbeddedWebView {
             }
         });
     }
-    public static void revoke(long handle) { post(handle, instance -> instance.suspend(), true); }
+    public static void revoke(long handle) {
+        Instance expected = VIEWS.get(handle); if (expected != null) expected.resources.revoke();
+        post(handle, instance -> instance.suspend(), true);
+    }
     public static void destroyExpected(long handle, long creationRevision) {
         post(handle, instance -> { if (instance.creationRevision == creationRevision) destroyOnMain(handle); }, true);
     }
-    public static void destroy(long handle) { MAIN.post(() -> destroyOnMain(handle)); }
+    public static void destroy(long handle) {
+        Instance expected = VIEWS.get(handle); if (expected != null) expected.resources.revoke();
+        MAIN.post(() -> destroyOnMain(handle));
+    }
     private static void destroyAll() {
         requireMain(); for (long handle : new ArrayList<>(CREATING.keySet())) destroyOnMain(handle);
         for (long handle : new ArrayList<>(VIEWS.keySet())) destroyOnMain(handle);
@@ -255,6 +282,7 @@ public final class EmbeddedWebView {
         if (pending != null && pending.renderer != null) pending.renderer.close();
         Instance instance = VIEWS.remove(handle);
         if (instance == null) { if (pending != null) nativeCreated(handle,pending.revision,false); return; }
+        instance.resources.revoke();
         instance.active = false; instance.closing = true; instance.audio.suspend(); instance.document.close();
         if (!instance.destroyedDocument) instance.cancelInput();
         if (instance.renderer != null) instance.renderer.close();
@@ -273,7 +301,7 @@ public final class EmbeddedWebView {
             if (!instance.audio.suspend()) return;
             instance.cancelInput();
             if (instance.renderer != null) instance.renderer.invalidate(); instance.configureBridge(url);
-            instance.view.loadUrl(url);
+            if (instance.prepareResources(url)) instance.view.loadUrl(url);
         }, true);
     }
     public static void visibility(long handle, long grant, boolean visible) {
@@ -281,6 +309,8 @@ public final class EmbeddedWebView {
             WebLifecycleDispatch.apply(instance, VIEWS.get(handle), instance.owner, host.get(),
                 instance.activity, instance.owner.activity(), grant, nativeLifecycleRevision(handle), () -> {
             instance.document.grant(grant); instance.document.visible(visible); instance.visible = visible;
+            if (visible && !instance.destroyedDocument) instance.prepareResources(instance.view.getUrl());
+            else instance.resources.revoke();
             if (instance.destroyedDocument) { instance.reportSuspended(); return; }
             if (!visible) {
                 instance.suspend();
@@ -324,26 +354,257 @@ public final class EmbeddedWebView {
     public static void stop(long handle) { post(handle, instance -> { if (!instance.destroyedDocument) { instance.view.stopLoading(); instance.loading = false; instance.publish(); } }); }
     public static void reload(long handle) { navigationInput(handle, instance -> {
         if (instance.destroyedDocument) { instance.resumeArchive(0); return; }
-        if (instance.beginAudioNavigation(instance.view.getUrl())) { instance.document.begin(instance.document.grant()); instance.view.reload(); }
+        if (instance.beginAudioNavigation(instance.view.getUrl())) { instance.document.begin(instance.document.grant()); if (instance.prepareResources(instance.view.getUrl())) instance.view.reload(); }
     }); }
     public static void goForward(long handle) { navigationInput(handle, instance -> { if (instance.destroyedDocument) { instance.resumeArchive(1); return; }
         if (instance.archive != null) { instance.navigateArchive(1); return; }
-        if (instance.view.canGoForward() && instance.beginAudioNavigation(null)) { instance.document.begin(instance.document.grant()); instance.view.goForward(); } }); }
+        instance.navigateHistory(1); }); }
     public static void reloadAndBypassCache(long handle) { navigationInput(handle, instance -> {
         if (instance.destroyedDocument) { instance.resumeArchive(0); return; }
-        if (instance.beginAudioNavigation(instance.view.getUrl())) { instance.view.clearCache(false); instance.document.begin(instance.document.grant()); instance.view.reload(); }
+        if (instance.beginAudioNavigation(instance.view.getUrl())) { instance.view.clearCache(false); instance.document.begin(instance.document.grant()); if (instance.prepareResources(instance.view.getUrl())) instance.view.reload(); }
     }); }
+    /** Product hosts use the same reserved-origin boundary for OS browser actions. */
+    public static boolean isExternalWebURL(Uri url) {
+        return url != null && ("http".equals(url.getScheme()) || "https".equals(url.getScheme()))
+            && url.getHost() != null && !url.getHost().isEmpty() && url.getUserInfo() == null
+            && !"overte-embedded.invalid".equalsIgnoreCase(url.getHost())
+            && !WebResourceLease.reservedInlineHost(url.getHost());
+    }
     public static void openNative(long handle) { navigationInput(handle, instance -> {
         String url = instance.destroyedDocument ? instance.fallbackUrl : instance.view.getUrl();
         if (url != null && nativeNavigation(handle, instance.document.grant(), url, true, "GET")
-                && !"overte-embedded.invalid".equals(Uri.parse(url).getHost())) {
+                && isExternalWebURL(Uri.parse(url))) {
             EmbeddedWebHost owner = host.get();
             if (owner != null && !owner.openExternal(Uri.parse(url))) { instance.status = EXTERNAL_UNAVAILABLE; instance.publish(); }
         }
     }); }
     public static void goBack(long handle) { navigationInput(handle, instance -> { if (instance.destroyedDocument) { instance.resumeArchive(-1); return; }
         if (instance.archive != null) { instance.navigateArchive(-1); return; }
-        if (instance.view.canGoBack() && instance.beginAudioNavigation(null)) { instance.document.begin(instance.document.grant()); instance.view.goBack(); } }); }
+        instance.navigateHistory(-1); }); }
+    /** Route physical Back through common audio, input, and resource navigation fences. */
+    public static boolean goBack(EmbeddedWebHost expectedOwner, WebView view) {
+        requireMain();
+        if (expectedOwner == null || host.get() != expectedOwner || !expectedOwner.isForeground()
+                || expectedOwner.activity() == null || !expectedOwner.activity().hasWindowFocus()) return false;
+        for (Instance instance : VIEWS.values()) {
+            if (instance.view == view && instance.owner == expectedOwner && instance.activity == expectedOwner.activity()
+                    && instance.active && instance.visible && !instance.destroyedDocument && view.hasFocus() && view.canGoBack()
+                    && nativeEditorAllowed(instance.handle, instance.document.grant(), instance.document.page(), view.getUrl())) {
+                goBack(instance.handle); return true;
+            }
+        }
+        return false;
+    }
+    /** Texture hosts may have no Activity-focused child; reject ambiguous offscreen focus. */
+    public static boolean goBack(EmbeddedWebHost expectedOwner) {
+        requireMain();
+        if (expectedOwner == null || host.get() != expectedOwner) return false;
+        WebView selected = null;
+        for (Instance instance : VIEWS.values()) {
+            if (instance.owner != expectedOwner || instance.activity != expectedOwner.activity() || !instance.active
+                    || !instance.visible || instance.destroyedDocument || !instance.view.hasFocus()
+                    || !nativeEditorAllowed(instance.handle, instance.document.grant(), instance.document.page(), instance.view.getUrl())) continue;
+            if (selected != null) return false;
+            selected = instance.view;
+        }
+        return selected != null && goBack(expectedOwner, selected);
+    }
+    /** Lazy E2E-only observer state. This has no product scheduling decisions. */
+    private static final class FeatureRuntime {
+        static final String INSTANCE = UUID.randomUUID().toString().replace("-", "");
+        static long sequence, epoch;
+    }
+    private static boolean featureOwnedURL(String value,String root) {
+        if (value == null) return false;
+        Uri original = Uri.parse(value).buildUpon().clearQuery().fragment(null).build();
+        if (Uri.parse(root).getPath().equals("/parity/")) return original.getUserInfo()==null && original.toString().equals(root+"index.html");
+        String prefix = root + "tickets/", raw = original.toString();
+        return original.getUserInfo() == null && raw.startsWith(prefix)
+            && raw.substring(prefix.length()).matches("[0-9a-f]{32}/[A-Za-z0-9_.-]{1,80}");
+    }
+    private static String featureURLHash(String value) throws java.security.NoSuchAlgorithmException {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest((value == null ? "" : value).getBytes(StandardCharsets.UTF_8));
+        StringBuilder text = new StringBuilder(64);
+        for (byte part : digest) text.append(String.format(java.util.Locale.ROOT,"%02x",part & 255));
+        return text.toString();
+    }
+    /** Original UI queue fence and bounded inventories; no JavaScript or input. */
+    public static void featureRuntimeSnapshot(String requestId,String root,String knownJSON) {
+        if (!nativeFeatureEnabled() || requestId == null || !requestId.matches("[0-9a-f]{32}")
+                || root == null || root.length() > 512 || !root.matches("https?://[^/?#@\\s]+/(?:feature-fixture/v1/runs/[0-9a-f]{32}/|parity/)")
+                || knownJSON == null || knownJSON.length() > 65536) return;
+        MAIN.post(() -> {
+            try {
+                requireMain();long now = System.currentTimeMillis();
+                boolean complete = now > 0 && now >= FeatureRuntime.epoch && FeatureRuntime.sequence < 1000000000L
+                    && VIEWS.size() <= 128 && CREATING.size() <= 128;
+                FeatureRuntime.epoch = now;
+                JSONArray known = new JSONArray(knownJSON);HashSet<Long> handles = new HashSet<>();
+                if (known.length() > 256) throw new IllegalArgumentException("Observer inventory quota");
+                for (int index = 0; index < known.length(); ++index) {
+                    String raw = known.getJSONObject(index).getString("handle");
+                    if (!raw.matches("[1-9][0-9]{0,18}")) throw new IllegalArgumentException("Observer handle");
+                    handles.add(Long.parseLong(raw));
+                }
+                JSONArray views = new JSONArray(), creations = new JSONArray();
+                ArrayList<Long> viewHandles = new ArrayList<>(VIEWS.keySet());Collections.sort(viewHandles);
+                if (complete) for (long handle : viewHandles) {
+                    Instance instance = VIEWS.get(handle);if (instance == null) { complete = false;break; }
+                    String current = instance.destroyedDocument ? instance.fallbackUrl : instance.view.getUrl();
+                    boolean sourceOwned = featureOwnedURL(instance.requestedUrl,root), documentOwned = featureOwnedURL(current,root);
+                    if (!sourceOwned && !documentOwned && !handles.contains(handle)) continue;
+                    boolean owner = host.get() == instance.owner && instance.owner.activity() == instance.activity;
+                    views.put(new JSONObject().put("handle",Long.toString(handle)).put("creation",instance.creationRevision)
+                        .put("grant",instance.document.grant()).put("page",instance.document.page())
+                        .put("active",instance.active).put("destroyed",instance.destroyedDocument).put("closing",instance.closing)
+                        .put("ownerCurrent",owner).put("foreground",owner && instance.owner.isForeground()).put("loading",instance.loading)
+                        .put("sourceOwned",sourceOwned).put("documentOwned",documentOwned)
+                        .put("sourceSha256",featureURLHash(instance.requestedUrl)).put("documentSha256",featureURLHash(current)));
+                }
+                ArrayList<Long> pendingHandles = new ArrayList<>(CREATING.keySet());Collections.sort(pendingHandles);
+                if (complete) for (long handle : pendingHandles) {
+                    PendingCreation pending = CREATING.get(handle);if (pending == null) { complete = false;break; }
+                    boolean owned = featureOwnedURL(pending.originalSource,root);
+                    if (!owned && !handles.contains(handle)) continue;
+                    creations.put(new JSONObject().put("handle",Long.toString(handle)).put("creation",pending.revision)
+                        .put("sourceOwned",owned).put("sourceSha256",featureURLHash(pending.originalSource)));
+                }
+                JSONObject result = new JSONObject().put("javaWebRuntimeVersion",1).put("commandId",requestId)
+                    .put("instance",FeatureRuntime.INSTANCE).put("sequence",++FeatureRuntime.sequence)
+                    .put("processId",android.os.Process.myPid()).put("capturedEpochMs",now).put("complete",complete)
+                    .put("views",views).put("creations",creations);
+                nativeFeatureRuntimeResult(requestId,result.toString());
+            } catch (Exception | OutOfMemoryError unavailable) {
+                // Missing original observations never become successful empty inventories.
+                nativeFeatureRuntimeResult(requestId,"{\"commandId\":\""+requestId+"\",\"complete\":false}");
+            }
+        });
+    }
+
+    // Closed E2E read only. No caller-controlled JavaScript, DOM selector or
+    // expected result reaches the WebView through this entrypoint.
+    public static void featureRead(long handle,long grant,long page,String requestId) {
+        featureReadDocument(handle,grant,page,requestId,false);
+    }
+    public static void featureTabletRead(long handle,long grant,long page,String requestId) {
+        featureReadDocument(handle,grant,page,requestId,true);
+    }
+    private static void featureReadDocument(long handle, long grant, long page, String requestId,boolean tablet) {
+        if (!nativeFeatureEnabled() || requestId == null || requestId.length() > 36
+                || !requestId.matches("(?:ios-)?[0-9a-f]{32}")) return;
+        post(handle, instance -> {
+            EmbeddedWebHost owner = host.get();
+            String document = instance.view.getUrl();
+            if (!instance.featureInstrumentation || instance.destroyedDocument || owner == null || owner != instance.owner
+                    || owner.activity() != instance.activity || !owner.isForeground() || !instance.activity.hasWindowFocus()
+                    || !instance.document.admits(grant, page, true, 1)
+                    || !nativeEditorAllowed(handle, grant, page, document)) return;
+            String script = "window.__overteFeatureWebDOM?JSON.stringify(window.__overteFeatureWebDOM.read("
+                + JSONObject.quote(requestId) + ")):null";
+            if (tablet) script="(function(){if(!window.__overteFeatureWebDOM)return null;let v=window.__overteFeatureWebDOM.read("
+                +JSONObject.quote(requestId)+");v.document.title=document.title;return JSON.stringify(v);})()";
+            instance.view.evaluateJavascript(script, result -> {
+                if (VIEWS.get(handle) != instance || instance.destroyedDocument || !instance.active
+                        || host.get() != owner || owner.activity() != instance.activity || !owner.isForeground()
+                        || !instance.activity.hasWindowFocus() || !instance.document.admits(grant, page, true, 1)
+                        || document == null || !document.equals(instance.view.getUrl())
+                        || !nativeEditorAllowed(handle, grant, page, document)) return;
+                nativeFeatureDOMResult(handle, grant, page, document, requestId, result);
+            });
+        });
+    }
+    /** E2E-only normal native pointer/IME input, using measured original DOM geometry.
+     * No page handler, DOM value assignment or synthetic JavaScript click is used.
+     */
+    public static void featureWorldInput(long handle,long grant,long page,String requestId,String control,String text) {
+        if (!nativeFeatureEnabled() || requestId==null || !requestId.matches("[0-9a-f]{32}")
+                || control==null || !control.matches("text|bridge|reference|second|recovery|back|reload|foreign|navigate|play|pause|seekStart|seek")
+                || text==null || text.length()>512 || (!control.equals("text") && !control.equals("foreign") && !text.isEmpty())) return;
+        post(handle, instance -> featureWorldControl(instance,grant,page,requestId,control,text,SystemClock.uptimeMillis(),0));
+    }
+    private static boolean featureWorldCurrent(Instance instance,long grant,long page) {
+        EmbeddedWebHost owner=host.get();
+        return instance.featureInstrumentation && VIEWS.get(instance.handle)==instance && !instance.destroyedDocument && instance.active
+            && owner!=null && owner==instance.owner && owner.activity()==instance.activity && owner.isForeground()
+            && instance.activity.hasWindowFocus() && instance.document.admits(grant,page,true,1)
+            && nativeEditorAllowed(instance.handle,grant,page,instance.view.getUrl());
+    }
+    private static void featureWorldControl(Instance instance,long grant,long page,String id,String control,String text,long started,int attempts) {
+        if (!featureWorldCurrent(instance,grant,page) || SystemClock.uptimeMillis()-started>=3500 || attempts>=24) {
+            nativeFeatureWorldInput(id,false);return;
+        }
+        instance.view.requestFocus();
+        // Closed original selectors. The result is geometry only, never an input
+        // effect. elementFromPoint prevents clicking a covered/replaced control.
+        String script="(function(){let e=document.getElementById("+JSONObject.quote(control)+");if(!e||e.disabled)return null;"
+            +"let r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,h=document.elementFromPoint(x,y);"
+            +"let m=document.getElementById(\"feature-document-label\"),t=m?m.getBoundingClientRect().bottom:0;let v=/^(play|pause|seekStart|seek)$/.test("+JSONObject.quote(control)+")?document.getElementById(\"video\"):null,d=0;if(v){let q=v.getBoundingClientRect(),a=Math.max(0,Math.min(document.documentElement.scrollHeight-innerHeight,scrollY+q.top-16));d=scrollY-a;}return [x,y,r.width,r.height,innerWidth,innerHeight,!!h&&(h===e||e.contains(h)),t,d];})()";
+        instance.view.evaluateJavascript(script,result -> {
+            try {
+                if (!featureWorldCurrent(instance,grant,page) || SystemClock.uptimeMillis()-started>=3500) throw new IllegalStateException();
+                JSONArray geometry=new JSONArray(result);
+                if (geometry.length()!=9) throw new IllegalStateException();
+                double x=geometry.getDouble(0),y=geometry.getDouble(1),width=geometry.getDouble(2),height=geometry.getDouble(3);
+                double viewportWidth=geometry.getDouble(4),viewportHeight=geometry.getDouble(5),safeTop=geometry.getDouble(7),videoScroll=geometry.getDouble(8);
+                if (!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(width)||!Double.isFinite(height)
+                        ||!Double.isFinite(viewportWidth)||!Double.isFinite(viewportHeight)||!Double.isFinite(safeTop)||!Double.isFinite(videoScroll)||safeTop<0||safeTop>=viewportHeight-4||width<=0||height<=0||viewportWidth<=0||viewportHeight<=0) throw new IllegalStateException();
+                if (Math.abs(videoScroll)>1 || y<safeTop+1 || y>=viewportHeight-1) {
+                    // Normal native mouse-wheel input. Small measured steps
+                    // reveal the control below the fixed fixture header without
+                    // a DOM scroll setter or repeated Send/navigation click.
+                    float factor=ViewConfiguration.get(instance.activity).getScaledVerticalScrollFactor();
+                    if (!Float.isFinite(factor) || factor<=0) throw new IllegalStateException();
+                    double target=(safeTop+viewportHeight)/2;
+                    double delta=Math.abs(videoScroll)>1 ? videoScroll : target-y;
+                    float pixels=(float)Math.copySign(Math.min(viewportHeight/3,Math.abs(delta))*instance.view.getHeight()/viewportHeight,delta);
+                    MotionEvent.PointerProperties pointer=new MotionEvent.PointerProperties();pointer.id=0;pointer.toolType=MotionEvent.TOOL_TYPE_MOUSE;
+                    MotionEvent.PointerCoords point=new MotionEvent.PointerCoords();point.x=1;point.y=(float)(target*instance.view.getHeight()/viewportHeight);
+                    point.setAxisValue(MotionEvent.AXIS_VSCROLL,pixels/factor);
+                    long now=SystemClock.uptimeMillis();MotionEvent wheel=MotionEvent.obtain(now,now,MotionEvent.ACTION_SCROLL,1,
+                        new MotionEvent.PointerProperties[]{pointer},new MotionEvent.PointerCoords[]{point},0,0,1,1,0,0,InputDevice.SOURCE_MOUSE,0);
+                    try { instance.view.dispatchGenericMotionEvent(wheel); } finally { wheel.recycle(); }
+                    instance.view.postDelayed(() -> featureWorldControl(instance,grant,page,id,control,text,started,attempts+1),75);return;
+                }
+                if (x<1 || x>=viewportWidth-1 || !geometry.getBoolean(6)) throw new IllegalStateException();
+                float px=(float)(x*instance.view.getWidth()/viewportWidth),py=(float)(y*instance.view.getHeight()/viewportHeight);
+                instance.view.requestFocus();
+                long down=SystemClock.uptimeMillis();
+                MotionEvent press=MotionEvent.obtain(down,down,MotionEvent.ACTION_DOWN,px,py,0);
+                MotionEvent release=MotionEvent.obtain(down,down+20,MotionEvent.ACTION_UP,px,py,0);
+                boolean delivered;
+                try { delivered=instance.view.dispatchTouchEvent(press);delivered=instance.view.dispatchTouchEvent(release)&&delivered; }
+                finally { press.recycle();release.recycle(); }
+                if (control.equals("text") || control.equals("foreign")) {
+                    if (!delivered) throw new IllegalStateException();
+                    // Blink publishes actual editor focus asynchronously after
+                    // native pointer delivery. Retry only this read readiness,
+                    // never the pointer or an uncertain text commit.
+                    featureWorldType(instance,grant,page,id,control,text,started,0);return;
+                }
+                nativeFeatureWorldInput(id,delivered);
+            } catch (Exception unavailable) { nativeFeatureWorldInput(id,false); }
+        });
+    }
+    private static void featureWorldType(Instance instance,long grant,long page,String id,String control,String text,long started,int attempt) {
+        if (!featureWorldCurrent(instance,grant,page) || SystemClock.uptimeMillis()-started>=3500 || attempt>=24) {
+            nativeFeatureWorldInput(id,false);return;
+        }
+        String focusScript="(function(){let e=document.getElementById("+JSONObject.quote(control)+");return e&&e.tagName===\"INPUT\"&&!e.disabled?[document.activeElement===e,e.value.length]:null;})()";
+        instance.view.evaluateJavascript(focusScript,result -> {
+            try {
+                if (!featureWorldCurrent(instance,grant,page) || SystemClock.uptimeMillis()-started>=3500) throw new IllegalStateException();
+                JSONArray source=new JSONArray(result);
+                if (source.length()!=2 || source.getInt(1)<0 || source.getInt(1)>512) throw new IllegalStateException();
+                EditorInfo info=new EditorInfo();InputConnection editor=source.getBoolean(0) ? instance.view.onCreateInputConnection(info) : null;
+                if (editor==null || info.inputType==android.text.InputType.TYPE_NULL) {
+                    instance.view.postDelayed(() -> featureWorldType(instance,grant,page,id,control,text,started,attempt+1),75);return;
+                }
+                boolean delivered=source.getInt(1)==0 || editor.performContextMenuAction(android.R.id.selectAll);
+                delivered=editor.commitText(text,1)&&delivered;editor.finishComposingText();
+                nativeFeatureWorldInput(id,delivered);
+            } catch (Exception unavailable) { nativeFeatureWorldInput(id,false); }
+        });
+    }
     public static void evaluate(long handle, long grant, long page, String javascript) {
         post(handle, instance -> {
             if (instance.destroyedDocument || !instance.document.admits(grant, page, true, 1)) return;
@@ -371,6 +632,16 @@ public final class EmbeddedWebView {
             });
         });
     }
+    /** Private native input: never grants evaluateJavascript or EventBridge authority. */
+    public static void wheel(long handle, long grant, long page, String expectedDocument,
+            float x, float y, float pixelX, float pixelY, float angleX, float angleY, boolean pixelMode) {
+        input(handle, instance -> {
+            if (!instance.document.admits(grant, page, true, 1)
+                    || !nativeEditorAllowed(handle, grant, page, expectedDocument)
+                    || !nativeEditorAllowed(handle, grant, page, instance.view.getUrl())) return;
+            instance.dispatchWheel(x, y, pixelX, pixelY, angleX, angleY, pixelMode);
+        });
+    }
     public static void pointer(long handle, int action, float x, float y) {
         input(handle, instance -> instance.dispatchPointer(action, x, y));
     }
@@ -386,7 +657,9 @@ public final class EmbeddedWebView {
         final WebView view;
         final boolean overlay;
         final String bootstrap, editorBootstrap;
+        final boolean featureInstrumentation = nativeFeatureEnabled();
         final WebDocumentState document = new WebDocumentState();
+        final WebResourceLease resources;
         Rect bounds, clip;
         boolean destroyedDocument, closing;
         String fallbackUrl;
@@ -406,6 +679,20 @@ public final class EmbeddedWebView {
                 EmbeddedWebHost owner, Activity activity, WebTextureRenderer renderer) {
             this.handle = handle; this.view = view; this.overlay = overlay; this.bootstrap = bootstrap; this.editorBootstrap = editorBootstrap;
             this.owner = owner; this.activity = activity; this.renderer = renderer;
+            resources = new WebResourceLease(new WebResourceLease.Native() {
+                public long begin(long creation, long grant, long page, String document) {
+                    return nativeBeginResourceLoad(handle, creation, grant, page, document);
+                }
+                public boolean bind(WebResourceLease.Ticket ticket, long actualPage, String document) {
+                    return nativeBindResourcePage(handle, ticket.creation, ticket.grant, ticket.load, ticket.page, actualPage, document);
+                }
+                public boolean current(WebResourceLease.Ticket ticket) {
+                    return nativeResourceCurrent(handle, ticket.creation, ticket.grant, ticket.load, ticket.page);
+                }
+                public WebResourceLease.Response request(WebResourceLease.Ticket ticket, String url, boolean mainFrame, String method) {
+                    return nativeRequest(handle, ticket.creation, ticket.grant, ticket.load, ticket.page, url, mainFrame, method);
+                }
+            });
             boolean available;
             try { available = WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO); }
             catch (RuntimeException providerFailure) { available = false; }
@@ -418,6 +705,9 @@ public final class EmbeddedWebView {
                 }
                 @Override public void closeDocument() { closeForAudio(); }
             });
+        }
+        boolean prepareResources(String url) {
+            return url != null && resources.begin(creationRevision, document.grant(), document.page(), url);
         }
         boolean beginAudioNavigation(String url) {
             if (destroyedDocument) return false;
@@ -435,7 +725,7 @@ public final class EmbeddedWebView {
                 archive = new WebNavigationArchive(); archive.remember(urls, saved.getCurrentIndex() - start);
             }
             destroyedDocument = true;
-            document.close(); cancelInput();
+            resources.revoke(); document.close(); cancelInput();
             if (renderer != null) renderer.close();
             if (overlay) owner.removeTabletView(view);
             if (script != null) { script.remove(); script = null; }
@@ -455,10 +745,19 @@ public final class EmbeddedWebView {
             if (delta != 0) archive.select(delta);
             nativeResumeRequest(handle, creationRevision, revision, url);
         }
+        void navigateHistory(int delta) {
+            android.webkit.WebBackForwardList history = view.copyBackForwardList();
+            int index = history.getCurrentIndex() + delta;
+            if (index < 0 || index >= history.getSize()) return;
+            String target = history.getItemAtIndex(index).getUrl();
+            if (!nativeNavigation(handle, document.grant(), target, true, "GET") || !beginAudioNavigation(target)) return;
+            document.begin(document.grant());
+            if (prepareResources(target)) { if (delta < 0) view.goBack(); else view.goForward(); }
+        }
         void navigateArchive(int delta) {
             String url = archive.peek(delta);
             if (url == null || !nativeNavigation(handle, document.grant(), url, true, "GET")) return;
-            if (beginAudioNavigation(url)) { archive.select(delta); view.loadUrl(url); }
+            if (beginAudioNavigation(url)) { document.begin(document.grant()); if (prepareResources(url)) { archive.select(delta); view.loadUrl(url); } }
         }
         void commitAudio() {
             if (destroyedDocument || loading || !visible || !owner.isForeground()) return;
@@ -526,6 +825,7 @@ public final class EmbeddedWebView {
         }
         void editorPublish() { view.evaluateJavascript("window.__overteEditor&&window.__overteEditor.publish();", null); }
         void suspend() {
+            resources.revoke();
             if (destroyedDocument) { reportSuspended(); return; }
             if (!audio.suspend()) return;
             if (renderer != null) renderer.pause();
@@ -546,6 +846,34 @@ public final class EmbeddedWebView {
             event.setSource(hover ? InputDevice.SOURCE_MOUSE : InputDevice.SOURCE_TOUCHSCREEN);
             try { if (hover) view.dispatchGenericMotionEvent(event); else view.dispatchTouchEvent(event); }
             finally { event.recycle(); }
+        }
+        void dispatchWheel(float x, float y, float pixelX, float pixelY, float angleX, float angleY, boolean pixelMode) {
+            if (!Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(pixelX) || !Float.isFinite(pixelY)
+                    || !Float.isFinite(angleX) || !Float.isFinite(angleY)) return;
+            float px = overlay ? x : textureScale.pointer(x), py = overlay ? y : textureScale.pointer(y);
+            int width = overlay ? bounds.width() : textureScale.layoutWidth;
+            int height = overlay ? bounds.height() : textureScale.layoutHeight;
+            if (px < 0 || py < 0 || px >= width || py >= height) return;
+            ViewConfiguration configuration = ViewConfiguration.get(activity);
+            float horizontal = angleX / 120f, vertical = angleY / 120f;
+            if (pixelMode) {
+                float factorX = configuration.getScaledHorizontalScrollFactor(), factorY = configuration.getScaledVerticalScrollFactor();
+                if (!Float.isFinite(factorX) || !Float.isFinite(factorY) || factorX <= 0 || factorY <= 0) return;
+                horizontal = (overlay ? pixelX : textureScale.pointer(pixelX)) / factorX;
+                vertical = (overlay ? pixelY : textureScale.pointer(pixelY)) / factorY;
+            }
+            if (!Float.isFinite(horizontal) || !Float.isFinite(vertical) || horizontal == 0 && vertical == 0) return;
+            MotionEvent.PointerProperties pointer = new MotionEvent.PointerProperties();
+            pointer.id = 0; pointer.toolType = MotionEvent.TOOL_TYPE_MOUSE;
+            MotionEvent.PointerCoords coordinates = new MotionEvent.PointerCoords();
+            coordinates.x = px; coordinates.y = py;
+            coordinates.setAxisValue(MotionEvent.AXIS_HSCROLL, horizontal);
+            coordinates.setAxisValue(MotionEvent.AXIS_VSCROLL, vertical);
+            long now = SystemClock.uptimeMillis();
+            MotionEvent event = MotionEvent.obtain(now, now, MotionEvent.ACTION_SCROLL, 1,
+                new MotionEvent.PointerProperties[] { pointer }, new MotionEvent.PointerCoords[] { coordinates },
+                0, 0, 1, 1, 0, 0, InputDevice.SOURCE_MOUSE, 0);
+            try { view.dispatchGenericMotionEvent(event); } finally { event.recycle(); }
         }
         void cancelInput() {
             if (pointerState.pressed()) dispatchPointer(MotionEvent.ACTION_CANCEL, 0, 0);
@@ -585,36 +913,48 @@ public final class EmbeddedWebView {
         final WebViewClient client = new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView source, WebResourceRequest request) {
                 boolean allowed = nativeNavigation(handle, document.grant(), request.getUrl().toString(), request.isForMainFrame(), request.getMethod());
-                if (request.isForMainFrame() && !beginAudioNavigation(allowed ? request.getUrl().toString() : view.getUrl())) return true;
+                if (request.isForMainFrame()) {
+                    if (!allowed || !beginAudioNavigation(request.getUrl().toString())) return true;
+                    document.begin(document.grant());
+                    if (!prepareResources(request.getUrl().toString())) return true;
+                }
                 return !allowed;
             }
             @Override public boolean shouldOverrideUrlLoading(WebView source, String url) {
                 boolean allowed = nativeNavigation(handle, document.grant(), url, true, "GET");
-                return !beginAudioNavigation(allowed ? url : view.getUrl()) || !allowed;
+                if (!allowed || !beginAudioNavigation(url)) return true;
+                document.begin(document.grant());
+                return !prepareResources(url);
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView source, WebResourceRequest request) {
-                String url = request.getUrl().toString();
-                if ("overte-embedded.invalid".equals(request.getUrl().getHost())) {
-                    byte[] data = nativeResource(handle, document.grant(), url);
-                    String mime = nativeResourceMime(handle, document.grant(), url);
-                    return data == null ? forbidden() : new WebResourceResponse(mime, "UTF-8", new ByteArrayInputStream(data));
-                }
-                return nativeNavigation(handle, document.grant(), url, request.isForMainFrame(), request.getMethod()) ? null : forbidden();
+                // The provider calls this on an IO thread. All mutable UI state is excluded.
+                WebResourceLease.Ticket ticket = resources.capture();
+                WebResourceLease.Response response = resources.request(ticket, request.getUrl().toString(),
+                    request.isForMainFrame(), request.getMethod());
+                if (response == null || response.action == WebResourceLease.Response.DENIED) return forbidden();
+                if (response.action == WebResourceLease.Response.NETWORK) return null;
+                return new WebResourceResponse(response.mime, response.charset, resources.body(ticket, response));
             }
             @Override public void onPageStarted(WebView source, String url, Bitmap favicon) {
                 if (destroyedDocument || source != view) return;
                 if (document.page() > 1 && !beginAudioNavigation(url)) return;
                 document.begin(document.grant()); loading = true;
+                if (!resources.pageStarted(creationRevision, document.grant(), document.page(), url)) { resources.revoke(); source.stopLoading(); return; }
                 if (renderer != null) renderer.invalidate();
                 nativePage(handle, document.grant(), document.page(), url); publish();
             }
             @Override public void onPageFinished(WebView source, String url) {
                 if (!active || destroyedDocument || source != view || !url.equals(view.getUrl())) return;
+                if (featureInstrumentation) nativeFeatureFinished(handle, document.grant(), document.page(), url);
                 loading = false; if (archive != null) archive.visit(url);
                 authorize(); armTexture(); commitAudio(); publish();
             }
             @Override public void doUpdateVisitedHistory(WebView source, String url, boolean reload) {
                 if (renderer != null) { renderer.invalidate(); armTexture(); } publish();
+            }
+            @Override public void onReceivedHttpError(WebView source, WebResourceRequest request, WebResourceResponse response) {
+                if (featureInstrumentation && source == view && active && !destroyedDocument && request.isForMainFrame())
+                    nativeFeatureHTTPError(handle, document.grant(), document.page(), request.getUrl().toString(), response.getStatusCode());
             }
             @Override public void onReceivedSslError(WebView source, SslErrorHandler handler, SslError error) {
                 handler.cancel(); status = LOAD_FAILED; loading = false; publish();
@@ -632,12 +972,17 @@ public final class EmbeddedWebView {
                 EmbeddedWebHost owner = host.get();
                 long page = document.page(), lease = ++pickerLease;
                 String sourceIdentity = requestedUrl, documentIdentity = view.getUrl();
-                if (!visible || owner == null || !owner.isForeground()
+                if (source != view || VIEWS.get(handle) != Instance.this || !active || destroyedDocument
+                        || !visible || owner == null || owner != Instance.this.owner || owner.activity() != activity
+                        || !owner.isForeground() || !activity.hasWindowFocus() || !INPUT.permits(INPUT.capture(), owner)
                         || !nativeFileChooserAllowed(handle, document.grant(), page, documentIdentity)) { result.onReceiveValue(null); return true; }
                 WebFileChoiceLease selected = new WebFileChoiceLease(Instance.this, owner, page, sourceIdentity, documentIdentity);
                 ValueCallback<Uri[]> guarded = values -> {
                     int decision = selected.consume(Instance.this, host.get(), document.page(), requestedUrl, view.getUrl(),
-                        lease == pickerLease, active, visible, owner.isForeground(),
+                        lease == pickerLease && VIEWS.get(handle) == Instance.this
+                            && owner == Instance.this.owner && owner.activity() == activity,
+                        active && !destroyedDocument, visible,
+                        owner.isForeground() && activity.hasWindowFocus() && INPUT.permits(INPUT.capture(), owner),
                         nativeFileChooserAllowed(handle, document.grant(), document.page(), view.getUrl()));
                     if (decision == 0) return;
                     if (lease == pickerLease) ++pickerLease;

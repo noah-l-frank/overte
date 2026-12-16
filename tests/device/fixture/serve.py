@@ -478,10 +478,112 @@ class FixtureState:
                      and type(command["schemaVersion"]) is int
                      and re.fullmatch(r"ios-[0-9a-f]{32}", command["commandId"]) is not None
                      and command.get("operation") in {"prepare", "restore"})
-        elif action in {"native-crash", "native-ui-snapshot", "native-geometry-snapshot", "native-probe-snapshot"}:
+        elif action in {"native-crash", "native-ui-snapshot", "native-geometry-snapshot", "native-probe-snapshot", "feature-native-observe",
+                        "feature-recorded-audio-observe", "feature-recorded-audio-release", "feature-recorded-audio-files", "feature-script-observe", "feature-world-render-observe"}:
             valid = (set(command) == {"schemaVersion", "commandId", "action"}
                      and type(command["schemaVersion"]) is int
                      and re.fullmatch(r"ios-[0-9a-f]{32}", command["commandId"]) is not None)
+        elif action == "feature-private-login-input":
+            sys.path.insert(0,str(ROOT.parent))
+            from adapters.private_login_input import command as private_input_command
+            try:private_input_command(command)
+            except (ValueError,RuntimeError):raise ValueError("invalid private input metadata request") from None
+            valid=True
+        elif action == "feature-account-origin":
+            sys.path.insert(0,str(ROOT.parent))
+            from adapters.native_account_origin import command as account_origin_command
+            try:account_origin_command(command,ios=True)
+            except (ValueError,RuntimeError):raise ValueError("invalid native account origin request") from None
+            valid=True
+        elif action == "feature-avatar-render-observe":
+            sys.path.insert(0,str(ROOT.parent))
+            from adapters.native_avatar_render import command as avatar_render_command
+            try:avatar_render_command(command,ios=True)
+            except (ValueError,RuntimeError):raise ValueError("invalid native avatar render request") from None
+            valid=True
+        elif action == "feature-world-model-draws-observe":
+            sys.path.insert(0,str(ROOT.parent))
+            from adapters.native_world_model_draws import command as model_draws_command
+            try:model_draws_command(command,ios=True)
+            except (ValueError,RuntimeError):raise ValueError("invalid native model draw request") from None
+            valid=True
+        elif action == "feature-graphics-subject-observe":
+            sys.path.insert(0,str(ROOT.parent))
+            from adapters.native_graphics_subject import command as graphics_subject_command
+            try:graphics_subject_command(command,ios=True)
+            except (ValueError,RuntimeError):raise ValueError("invalid native Graphics subject request") from None
+            valid=True
+        elif action == "feature-process-presence":
+            sys.path.insert(0,str(ROOT.parent))
+            from adapters.native_process_presence import command as process_presence_command
+            try:process_presence_command(command,ios=True)
+            except (ValueError,RuntimeError):raise ValueError("invalid native process presence request") from None
+            valid=True
+        elif action == "feature-navigation-replies":
+            sys.path.insert(0,str(ROOT.parent))
+            from adapters.native_navigation_replies import command as navigation_replies_command
+            try:navigation_replies_command(command,ios=True)
+            except (ValueError,RuntimeError):raise ValueError("invalid native navigation reply request") from None
+            valid=True
+        elif action == "feature-pending-commit-owner":
+            sys.path.insert(0,str(ROOT.parent))
+            from adapters.pending_commit_owner import command as pending_owner_command
+            try:pending_owner_command(command,ios=True)
+            except (ValueError,RuntimeError):raise ValueError("invalid native pending input owner request") from None
+            valid=True
+        elif action == "feature-web-dom-observe":
+            sys.path.insert(0,str(ROOT.parent))
+            from adapters.native_web_dom import command as web_dom_command
+            try:web_dom_command(command,ios=True)
+            except (ValueError,RuntimeError):raise ValueError("invalid native Web DOM request") from None
+            valid=True
+        elif action == "feature-chat-view-observe":
+            sys.path.insert(0,str(ROOT.parent))
+            from adapters.native_chat_view import command as chat_view_command
+            try:chat_view_command(command,ios=True)
+            except (ValueError,RuntimeError):raise ValueError("invalid native Chat view request") from None
+            valid=True
+        elif action == "feature-chat-observe":
+            sys.path.insert(0,str(ROOT.parent))
+            from adapters.native_chat_observation import command as chat_command
+            try:chat_command(command,ios=True)
+            except (ValueError,RuntimeError):raise ValueError("invalid native Chat request") from None
+            valid=True
+        elif action == "feature-account-probe":
+            sys.path.insert(0,str(ROOT.parent))
+            from adapters.native_account_probe import command as account_probe_command
+            try:account_probe_command(command,ios=True)
+            except (ValueError,RuntimeError):raise ValueError("invalid native account probe request") from None
+            valid=True
+        elif action == "feature-world-render-receipts":
+            sys.path.insert(0,str(ROOT.parent))
+            from adapters.world_render_receipts import inventory_command
+            try:inventory_command(command,ios=True)
+            except (ValueError,RuntimeError):raise ValueError("invalid complete world receipt inventory request") from None
+            valid=True
+        elif action == "feature-world-render-receipt":
+            sys.path.insert(0, str(ROOT.parent))
+            from adapters.world_render_receipts import command as world_receipt_command
+            world_receipt_command(command, ios=True)
+            valid = True
+        elif action == "feature-world-render-storage":
+            sys.path.insert(0, str(ROOT.parent))
+            from adapters.world_render_storage import command as world_storage_command
+            world_storage_command(command, ios=True)
+            valid = True
+        elif action == "feature-script-files":
+            sys.path.insert(0, str(ROOT.parent))
+            from adapters.native_script_files import command as script_files_command
+            try:
+                script_files_command(command, ios=True)
+            except (ValueError, RuntimeError):
+                raise ValueError("invalid native Script file request") from None
+            valid = True
+        elif action == "normal-feature-observe":
+            valid = (set(command) == {"schemaVersion", "commandId", "action", "includeAvatarEntities"}
+                     and type(command["schemaVersion"]) is int
+                     and re.fullmatch(r"ios-[0-9a-f]{32}", command["commandId"]) is not None
+                     and type(command["includeAvatarEntities"]) is bool)
         elif action == "text-fixture":
             valid = (set(command) == {"schemaVersion", "commandId", "action", "operation"}
                      and type(command["schemaVersion"]) is int
@@ -506,10 +608,16 @@ class FixtureState:
                 input_operation = request.get("operation") if isinstance(request, dict) else None
                 if input_operation == "replace":
                     keys.add("text")
+                if input_operation == "select-index":
+                    keys.add("index")
+                if input_operation == "scroll":
+                    keys.add("direction")
+                if input_operation == "set-value":
+                    keys.add("value")
                 uuid_pattern = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
                 valid = (isinstance(request, dict) and set(request) == keys
                          and type(request["schemaVersion"]) is int and request["schemaVersion"] == 1
-                         and isinstance(input_operation, str) and input_operation in {"replace", "submit"}
+                         and isinstance(input_operation, str) and input_operation in {"activate", "replace", "submit", "select-index", "scroll", "set-value"}
                          and all(isinstance(request.get(key), str)
                                  and re.fullmatch(uuid_pattern, request[key]) is not None
                                  and request[key] != "00000000-0000-0000-0000-000000000000"
@@ -523,6 +631,12 @@ class FixtureState:
                                  and all(ord(character) >= 32 and ord(character) != 127 for character in text))
                     except UnicodeError:
                         valid = False
+                if valid and input_operation == "select-index":
+                    valid = type(request["index"]) is int and 0 <= request["index"] < 32
+                if valid and input_operation == "scroll":
+                    valid = request["direction"] in ("up", "down")
+                if valid and input_operation == "set-value":
+                    valid = type(request["value"]) in (int,float) and 0.1 <= request["value"] <= 2.0
         elif action == "entity-script-consent":
             source = urlsplit(command.get("source") if isinstance(command.get("source"), str) else "")
             valid = (set(command) == {"schemaVersion", "commandId", "action", "operation", "source"}

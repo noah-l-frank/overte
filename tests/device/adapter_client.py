@@ -36,6 +36,12 @@ def invoke(manifest: Path, target: str, operation: str,
     # work; the portable module retains its own total deadline and assertions.
     if operation in {"app.install", "app.upgrade"}:
         timeout = 240
+    elif operation == "navigation.enter-domain":
+        # The measured post-click UI wait was censored by the former 90s outer
+        # limit. Preserve fresh guards and the original 180s module deadline.
+        timeout = 120
+    elif operation == "scene.load":
+        timeout = 90
     elif operation in {"permission.snapshot", "permission.set", "snapshot.files"}:
         timeout = 120
     else:
@@ -44,6 +50,7 @@ def invoke(manifest: Path, target: str, operation: str,
     # Product expectations belong exclusively to the shared assertion module.
     # An adapter must report observed UI and must never receive the policy path.
     for name in ('OVERTE_E2E_TABLET_POLICY', 'OVERTE_E2E_WEB_VIDEO_ROIS',
+                 'OVERTE_E2E_FEATURE_READER_TOKEN', 'OVERTE_E2E_FEATURE_IMAGE_POLICY',
                  'OVERTE_E2E_SCRIPTS_CONTROL_TOKEN', 'OVERTE_E2E_CREATE_CONTROL_TOKEN'):
         adapter_environment.pop(name, None)
     try:

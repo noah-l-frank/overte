@@ -84,6 +84,16 @@ class ReproducibleGraphTest(unittest.TestCase):
             store["pkglist_sha256"], digest(ROOT / store["pkglist_path"])
         )
 
+    def test_snapshot_runtime_deployment_sources_are_registered(self):
+        # These source maps decide which staged codecs the Android Qt loader
+        # can deploy. Binding only build.gradle misses a changed loader map.
+        for variant in ("main", "emulator"):
+            relative = ("android/phone/apps/phoneInterface/src/" + variant +
+                        "/res/values/qt_dependencies.xml")
+            self.assertIn(relative, self.manifest["bound_files"])
+            self.assertEqual(digest(ROOT / relative),
+                             self.manifest["bound_files"][relative])
+
     def test_three_exact_lock_graphs_separate_host_and_target(self):
         locks = {
             path.name: load_json(path) for path in sorted(LOCK_DIR.glob("*.lock"))
@@ -110,7 +120,7 @@ class ReproducibleGraphTest(unittest.TestCase):
         cmake_rrev = "cmake/3.31.12#2f6c0934c9dc141602cd279f67cfe048"
         qt_rrev = (
             "qt/5.15.18-2026.01.04@overte/stable"
-            "#4fd1f62ee1914f2f3ec4fe298a07c283"
+            "#6beda35278be474ac0d18e0e9cf1a653"
         )
         self.assertIn(cmake_rrev, bootstrap)
         self.assertIn(qt_rrev, host)

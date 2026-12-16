@@ -179,9 +179,9 @@ AvatarManager::~AvatarManager() {
 void AvatarManager::init() {
     _myAvatar->init();
 #if defined(Q_OS_ANDROID) && !defined(ANDROID_APP_PHONE_INTERFACE)
-    // Hide the Pico first-person mesh while retaining normal rig/IK work.
-    // Tracking, emotes, attached wearables and outbound joint data still need
-    // an updated skeleton even when its local rendering is disabled.
+    // Hide the Android VR first-person mesh while retaining normal rig/IK work.
+    // Phone preserves its visible-body policy. Emotes, wearables and outbound
+    // joint data still need an updated skeleton when local rendering is off.
     _myAvatar->setProperty("shouldRenderLocally", false);
     qInfo() << "PICO_LOCAL_AVATAR rendering disabled; pose simulation remains active";
 #endif

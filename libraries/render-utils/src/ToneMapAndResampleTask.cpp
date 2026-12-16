@@ -121,6 +121,21 @@ void ToneMapAndResample::run(const RenderContextPointer& renderContext, const In
         batch.setUniformBuffer(render_utils::slot::buffer::ToneMappingParams, _parametersBuffer);
         batch.setResourceTexture(render_utils::slot::texture::ToneMappingColor, lightingBuffer);
         batch.draw(gpu::TRIANGLE_STRIP, 4);
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+        if (args->_renderMode == RenderArgs::DEFAULT_RENDER_MODE && args->_mirrorDepth == 0 && !args->isStereo()) {
+            const auto state = args->_context->featureWorldRender();
+            if (auto ticket = state->reserve()) {
+                const auto sourceViewport = args->_viewport;
+                const auto trace = args->_renderMethod == render::Args::FORWARD ? args->_featureRenderTrace : nullptr;
+                // A later Present-thread batch command, immediately after the
+                // original tone-map draw and before HUD jobs. Recording alone
+                // cannot advance an acquisition cursor or publish image bytes.
+                batch.runLambda([ticket,lightingBuffer,destinationFramebuffer,sourceViewport,trace] {
+                    ticket->execute(gpu::Backend::featureExecutingBackend(),lightingBuffer,destinationFramebuffer,sourceViewport,trace);
+                });
+            }
+        }
+#endif
     });
 
     // Set full final viewport

@@ -5,16 +5,19 @@ import copy
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 DEVICE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DEVICE))
+sys.path.insert(0, str(DEVICE / 'adapters/android-phone'))
+from overte_phone_navigation_scene import configuration as scene_configuration
 from adapters.normal_ui import NativeUI, NativeUIError, W3C_ELEMENT
-from adapters.phone_navigation import PhoneNavigation, PROFILE, PACKAGE, validate_profile, validate_state
+from adapters.phone_navigation import PhoneNavigation, PROFILE, PACKAGE, validate_profile, validate_state, controlled_domain_url, phone_ime_visible
 from adapters.shared_appium.adapter import AppiumAdapter
 from navigation_journey import navigation_journey
 from navigation_observation import project_probe
@@ -24,6 +27,9 @@ class NativePhone:
     """Only native W3C UI, world/probe reads, clock and guard are substituted."""
     def __init__(self, mutation=''):
         self.clock = 0.0
+        self.keyboard_visible = False
+        self.field_focused = False
+        self.ime_reads = []
         self.mutation = mutation
         self.address_open = False
         self.address_enabled = True
@@ -72,6 +78,17 @@ class NativePhone:
 
     def call(self, method, path, body=None):
         self.calls.append((method, path, copy.deepcopy(body)))
+        if method == 'POST' and path.endswith('/appium/device/press_keycode'):
+            assert body == {'keycode': 66}
+            assert self.field_focused is True
+            self.inputs.append('editor-enter')
+            if self.mutation != 'enter-ignored':
+                self.address_open = False
+                if self.mutation != 'goto-ignored':
+                    self.history = self.history[:self.cursor + 1] + [self.field]
+                    self.cursor += 1
+                    self.arrive(self.field)
+            return None
         if path.endswith('/elements'):
             if self.fail_next_read:
                 self.fail_next_read = False
@@ -92,13 +109,21 @@ class NativePhone:
                 self.field = ''
                 return None
             if path.endswith('/value'):
-                self.field = body['text']
+                if self.mutation != 'text-ignored':
+                    self.field = body['text']
                 return None
+            if path.endswith('/attribute/focused'):
+                return self.field_focused
+            if path.endswith('/text'):
+                return self.field
             if path.endswith('/click'):
                 self.inputs.append(name)
                 if name == 'Go to destination':
                     self.address_open = self.mutation != 'entry-ignored'
+                    self.field_focused = self.address_open
                     if self.mutation == 'partial-entry-read-error': self.fail_next_read = True
+                elif name == 'PhoneAddressField':
+                    self.field_focused = True
                 elif name == 'PhoneAddressCancelButton':
                     self.address_open = False
                 elif name == 'PhoneAddressGoButton':
@@ -128,9 +153,13 @@ class NativePhone:
         # Model the real CLI's atomic JSON state handoff to its next process.
         self.saved.append(json.loads(json.dumps(self.state)))
 
+    def read_ime(self):
+        self.ime_reads.append(self.keyboard_visible)
+        return phone_ime_visible('mInputShown=' + ('true' if self.keyboard_visible else 'false') + '\n')
+
     def flow(self):
         return PhoneNavigation(self.ui, self.profile, self.state,
-                               self.identity, self.process, self.save)
+                               self.identity, self.process, self.save, read_ime=self.read_ime)
 
     def invoke(self, operation, arguments):
         result = self.flow().invoke(operation, arguments)
@@ -156,6 +185,436 @@ class NativePhone:
 
 
 class PhoneNavigationTests(unittest.TestCase):
+    DOMAIN = 'hifi://controlled.test:40102/0.0,0.0,4.0/0,0,0,1'
+
+    def domain_adapter(self, native, *, changed_process=False):
+        from appium_adapter import PhoneAppiumAdapter
+        adapter = object.__new__(PhoneAppiumAdapter)
+        adapter.candidate = object()  # Actual installed identity is an explicit host seam below.
+        target = {'controls': {'normalNavigation': native.profile}, 'scene': {'kind': 'android-debug-e2e'}}
+        native.state['targetFingerprint'] = PhoneAppiumAdapter.snapshot_fingerprint(target)
+        adapter.target = lambda _selector: target
+        adapter.advertised_capabilities = lambda _target: {'navigation.enter-domain'}
+        adapter.controlled_android_client = lambda _target: True
+        adapter.ensure_session = lambda _selector: (native, 'owned-session', native.state)
+        adapter.installed_identity = lambda _selector: copy.deepcopy(native.identity)
+        adapter.process_state = lambda *_args: {'running': True, 'identity':
+            'changed-process' if changed_process and native.field else native.process}
+        adapter.read_session = lambda _selector: native.state
+        adapter.phone_ime_state = lambda _selector: native.read_ime()
+        adapter.query_app_state = lambda *_args: 4
+        adapter.save_session = lambda _selector, _state: native.save()
+        adapter.write_android_client_command = lambda *_args: self.fail('Private command channel must not receive domain input')
+        return adapter
+
+    def domain_environment(self):
+        return {'OVERTE_E2E_DOMAIN_URL': self.DOMAIN, 'OVERTE_E2E_DOMAIN_HOST': 'controlled.test'}
+
+    def test_controlled_domain_uses_actual_phone_dispatch_normal_editor_and_exact_text(self):
+        native = NativePhone()
+        native.arrive = lambda url: setattr(native, 'current', url)
+        adapter = self.domain_adapter(native)
+        with patch.dict(os.environ, self.domain_environment(), clear=True):
+            result = adapter.invoke('owned-target', 'navigation.enter-domain', {'url': self.DOMAIN})
+        self.assertEqual({'requested': True}, result)
+        self.assertEqual(self.DOMAIN, native.field)
+        self.assertEqual(['Go to destination', 'PhoneAddressField', 'editor-enter'], native.inputs)
+        self.assertFalse(native.address_open)
+        self.assertFalse(native.state['normalNavigation']['addressOwned'])
+        self.assertNotIn('connected', result)  # Input receipt is no connection measurement.
+
+    def test_domain_foreign_malformed_and_unversioned_inputs_fail_before_sdk_or_input(self):
+        bad = [self.DOMAIN.replace('controlled.test', 'foreign.test'), self.DOMAIN + '?foreign=1',
+            self.DOMAIN + '#foreign', self.DOMAIN.replace('://', '://user@'),
+            self.DOMAIN.replace(':40102', ''), self.DOMAIN.replace('hifi:', 'https:'),
+            self.DOMAIN.replace(':40102', ':0'),
+            self.DOMAIN + '\n', self.DOMAIN + '\ue007', 'hifi://controlled.test:40102/' + 'a' * 2048]
+        for url in bad:
+            with self.subTest(url=url):
+                native = NativePhone(); adapter = self.domain_adapter(native)
+                adapter.ensure_session = lambda _selector: self.fail('Invalid domain input reached SDK session')
+                with patch.dict(os.environ, self.domain_environment(), clear=True):
+                    with self.assertRaises((NativeUIError, ValueError)):
+                        adapter.invoke('owned-target', 'navigation.enter-domain', {'url': url})
+                self.assertEqual([], native.calls)
+        for changes in ({'OVERTE_E2E_DOMAIN_HOST': 'foreign.test'}, {'OVERTE_E2E_DOMAIN_URL': ''}):
+            native = NativePhone(); adapter = self.domain_adapter(native)
+            adapter.ensure_session = lambda _selector: self.fail('Unbound domain input reached SDK')
+            with patch.dict(os.environ, self.domain_environment() | changes, clear=True):
+                with self.assertRaises((NativeUIError, ValueError)):
+                    adapter.invoke('owned-target', 'navigation.enter-domain', {'url': self.DOMAIN})
+        native = NativePhone(); native.profile['contractVersion'] = 2
+        adapter = self.domain_adapter(native)
+        adapter.ensure_session = lambda _selector: self.fail('Foreign profile version reached SDK')
+        with patch.dict(os.environ, self.domain_environment(), clear=True), self.assertRaises(ValueError):
+            adapter.invoke('owned-target', 'navigation.enter-domain', {'url': self.DOMAIN})
+        native = NativePhone(); adapter = self.domain_adapter(native); adapter.candidate = None
+        adapter.ensure_session = lambda _selector: self.fail('Unbound domain input reached SDK')
+        with patch.dict(os.environ, self.domain_environment(), clear=True), self.assertRaises(ValueError):
+            adapter.invoke('owned-target', 'navigation.enter-domain', {'url': self.DOMAIN})
+
+    def test_domain_ignored_text_foreign_editor_and_changed_process_never_press_enter(self):
+        for kind in ('text-ignored', 'foreign-editor', 'changed-process'):
+            with self.subTest(kind=kind):
+                native = NativePhone('text-ignored' if kind == 'text-ignored' else '')
+                if kind == 'foreign-editor': native.address_open = True
+                adapter = self.domain_adapter(native, changed_process=kind == 'changed-process')
+                with patch.dict(os.environ, self.domain_environment(), clear=True), self.assertRaises(NativeUIError):
+                    adapter.invoke('owned-target', 'navigation.enter-domain', {'url': self.DOMAIN})
+                self.assertNotIn('editor-enter', native.inputs)
+                if kind == 'foreign-editor': self.assertEqual([], native.inputs)
+                else: self.assertTrue(native.state['normalNavigation']['addressOwned'])
+
+    def test_ignored_domain_input_stays_red_in_original_independent_session_effect_check(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+                'OVERTE_DEVICE_ADAPTER_MANIFEST': str(Path(directory) / 'host-seam-manifest.json'),
+                'OVERTE_DEVICE_TARGET_SELECTOR': 'host-seam-target',
+                'OVERTE_DEVICE_ARTIFACT_DIR': directory}):
+            import overte_session
+            from module_support import AssertionFailure
+        native = NativePhone('goto-ignored'); adapter = self.domain_adapter(native)
+        original_url = native.current
+        session = overte_session.OverteSession.__new__(overte_session.OverteSession)
+        session.timeout_seconds = .3; session.poll_seconds = .1
+        samples = []
+        def snapshot(_artifact=None):
+            sample = {'sampleSequence': len(samples) + 1, 'sampleEpochMs': 100000 + len(samples) * 100,
+                      'domain': {'connected': False, 'serverless': True, 'protocol': 'http'},
+                      'scene': {'url': native.current, 'entityCount': 6, 'domainMarkers': [], 'domainMarkerCount': 0}}
+            samples.append(copy.deepcopy(sample)); return sample
+        session.snapshot = snapshot
+        receipts = []
+        def dispatch(operation, arguments):
+            receipt = adapter.invoke('owned-target', operation, arguments)
+            receipts.append(receipt); return receipt
+        environment = self.domain_environment() | {
+            'OVERTE_E2E_DOMAIN_ID': '12345678-1234-4234-9234-123456789012',
+            'OVERTE_E2E_DOMAIN_MARKERS_JSON': '["OVERTE_E2E_DOMAIN_ORIGIN"]'}
+        with patch.dict(os.environ, environment, clear=True), \
+                patch.object(overte_session, 'process_identity', return_value=native.process), \
+                patch.object(overte_session, 'assert_foreground'), \
+                patch.object(overte_session, 'operation', side_effect=dispatch), \
+                patch.object(overte_session, 'write_json'), \
+                patch.object(overte_session.time, 'monotonic', side_effect=lambda: native.clock), \
+                patch.object(overte_session.time, 'sleep', side_effect=native.sleep):
+            with self.assertRaisesRegex(AssertionFailure, 'controlled domain did not become connected'):
+                session.enter_controlled_domain()
+        self.assertEqual([{'requested': True}], receipts)
+        self.assertEqual(original_url, native.current)
+        self.assertGreaterEqual(len(samples), 3)
+        self.assertTrue(all(not value['domain']['connected'] for value in samples))
+
+    def test_phone_ime_parser_requires_one_explicit_bounded_native_field(self):
+        self.assertTrue(phone_ime_visible('mInputShown=true\n'))
+        self.assertFalse(phone_ime_visible(' mShowRequested=false mShowExplicitlyRequested=false mShowForced=false mInputShown=false\n'))
+        for raw in (None, {}, '', 'private editor', 'mInputShown=UNKNOWN', 'mInputShown=true\nmInputShown=false',
+                    'mInputShown=true mInputShown=true', 'privateHint=mInputShown=false',
+                    'mInputShown = false', 'mInputShown=false' + 'x'*131072):
+            with self.subTest(kind=type(raw).__name__), self.assertRaises(NativeUIError):phone_ime_visible(raw)
+
+    def test_phone_enter_sends_one_sdk_key_to_the_same_focused_exact_editor(self):
+        native=NativePhone('goto-ignored');native.keyboard_visible=True
+        self.assertEqual({'requested':True},native.flow().enter_domain(self.DOMAIN,self.DOMAIN,'controlled.test'))
+        keys=[call for call in native.calls if call[0]=='POST'and call[1].endswith('/press_keycode')]
+        self.assertEqual([('POST','/session/owned-session/appium/device/press_keycode',{'keycode':66})],keys)
+        field='/session/owned-session/element/'+native.references['PhoneAddressField']
+        self.assertEqual([(field+'/text'),(field+'/attribute/focused')],
+            [path for method,path,_ in native.calls if method=='GET'and (path.endswith('/text')or path.endswith('/attribute/focused'))])
+        self.assertEqual(['Go to destination','PhoneAddressField','editor-enter'],native.inputs)
+        self.assertEqual([],native.ime_reads);self.assertFalse(native.address_open)
+        self.assertEqual(self.DOMAIN,native.field);self.assertNotEqual(self.DOMAIN,native.current)
+        self.assertFalse(any(path.endswith(('/hide_keyboard','/actions'))or 'PhoneAddressGoButton'in str(body)
+            for _,path,body in native.calls))
+        values=[body for method,path,body in native.calls if method=='POST'and path.endswith('/value')]
+        self.assertEqual([{'text':self.DOMAIN,'value':list(self.DOMAIN)}],values)
+
+    def test_existing_unfocused_editor_is_clicked_before_nonfocusing_settext_and_one_enter(self):
+        from navigation_observation import viewpoint_urls
+        for operation in ('scene','domain','places'):
+            native=NativePhone();native.address_open=True;native.field_focused=False
+            flow=native.flow();flow.mark('addressOwned',True)
+            if operation=='scene':
+                native.profile['sceneUrl']=native.current;flow=native.flow();flow.load_scene(native.current)
+            elif operation=='domain':
+                native.arrive=lambda url:setattr(native,'current',url)
+                flow.enter_domain(self.DOMAIN,self.DOMAIN,'controlled.test')
+            else:flow.invoke('places.goto',{'url':viewpoint_urls(native.scene)['B']})
+            with self.subTest(operation=operation):
+                self.assertEqual(['PhoneAddressField','editor-enter'],native.inputs)
+                field='/element/'+native.references['PhoneAddressField']
+                steps=[path for method,path,_ in native.calls if method=='POST'and
+                    (path.endswith((field+'/click',field+'/clear',field+'/value','/press_keycode')))]
+                self.assertEqual(['/session/owned-session'+field+suffix for suffix in ('/click','/clear','/value')]
+                    +['/session/owned-session/appium/device/press_keycode'],steps)
+
+    def test_focus_or_text_loss_after_focus_click_still_blocks_enter(self):
+        for fault in ('click-ignored','focus-lost-on-edit','text-mutated-on-edit'):
+            native=NativePhone('goto-ignored');native.address_open=True;native.field_focused=False
+            flow=native.flow();flow.mark('addressOwned',True);original=native.call
+            def input(method,path,body=None):
+                value=original(method,path,body)
+                if method=='POST'and path.endswith('/click')and 'PhoneAddressField'==native.by_reference[path.split('/element/',1)[1].split('/')[0]]and fault=='click-ignored':
+                    native.field_focused=False
+                if method=='POST'and path.endswith('/value'):
+                    if fault=='focus-lost-on-edit':native.field_focused=False
+                    if fault=='text-mutated-on-edit':native.field='changed after focus click'
+                return value
+            native.call=input
+            with self.subTest(fault=fault),self.assertRaises(NativeUIError):
+                flow.enter_domain(self.DOMAIN,self.DOMAIN,'controlled.test')
+            self.assertEqual(['PhoneAddressField'],native.inputs)
+            self.assertTrue(native.state['normalNavigation']['addressOwned'])
+
+    def test_phone_enter_rejects_lost_or_malformed_focus_and_changed_text_without_input(self):
+        for observed in (False,'false',None,0,1,{},'TRUE',' true','false\n'):
+            native=NativePhone('goto-ignored');original=native.call
+            def read(method,path,body=None):
+                if method=='GET'and path.endswith('/attribute/focused'):return observed
+                return original(method,path,body)
+            native.call=read
+            with self.subTest(focus=observed),self.assertRaises(NativeUIError):
+                native.flow().enter_domain(self.DOMAIN,self.DOMAIN,'controlled.test')
+            self.assertNotIn('editor-enter',native.inputs);self.assertTrue(native.state['normalNavigation']['addressOwned'])
+        native=NativePhone('goto-ignored');original=native.call
+        def wrong(method,path,body=None):
+            if method=='GET'and path.endswith('/text'):return self.DOMAIN+'-changed'
+            return original(method,path,body)
+        native.call=wrong
+        with self.assertRaisesRegex(NativeUIError,'destination changed before Enter'):
+            native.flow().enter_domain(self.DOMAIN,self.DOMAIN,'controlled.test')
+        self.assertNotIn('editor-enter',native.inputs)
+        native=NativePhone('goto-ignored');original=native.call
+        def string_focus(method,path,body=None):
+            return 'true'if method=='GET'and path.endswith('/attribute/focused')else original(method,path,body)
+        native.call=string_focus;native.flow().enter_domain(self.DOMAIN,self.DOMAIN,'controlled.test')
+        self.assertEqual(1,native.inputs.count('editor-enter'))
+
+    def test_phone_enter_rechecks_full_bound_context_after_focus_read_before_key(self):
+        for changed in ('generation','session','target','process','installed'):
+            native=NativePhone('goto-ignored');adapter=self.domain_adapter(native);original=native.call
+            def read(method,path,body=None):
+                value=original(method,path,body)
+                if method=='GET'and path.endswith('/attribute/focused'):
+                    if changed=='generation':native.state['generation']+=1
+                    elif changed=='session':native.state['sessionId']='foreign-session'
+                    elif changed=='target':adapter.target('owned-target')['scene']['kind']='foreign'
+                    elif changed=='process':native.process='31416:foreign-start'
+                    else:native.identity['sourceRevision']='f'*40
+                return value
+            native.call=read
+            with patch.dict(os.environ,self.domain_environment(),clear=True),self.subTest(changed=changed),self.assertRaises((ValueError,NativeUIError)):
+                adapter.invoke('owned-target','navigation.enter-domain',{'url':self.DOMAIN})
+            self.assertNotIn('editor-enter',native.inputs);self.assertTrue(native.state['normalNavigation']['addressOwned'])
+
+    def test_phone_enter_ignored_key_keeps_visible_field_red_without_resubmit(self):
+        native=NativePhone('enter-ignored')
+        with self.assertRaisesRegex(NativeUIError,'did not disappear'):
+            native.flow().enter_domain(self.DOMAIN,self.DOMAIN,'controlled.test')
+        self.assertTrue(native.address_open);self.assertTrue(native.state['normalNavigation']['addressOwned'])
+        self.assertEqual(1,native.inputs.count('editor-enter'))
+        self.assertEqual(1,sum(path.endswith('/press_keycode')for _,path,_ in native.calls))
+
+    def test_phone_enter_malformed_address_reference_or_foreign_continuity_never_sends_key(self):
+        for reference in (None,{},'/foreign/n3','/element/foreign/path','/element/%6e3'):
+            native=NativePhone();flow=native.flow();native.ui._resolve=lambda _locator:reference
+            with self.subTest(referenceType=type(reference).__name__),self.assertRaises(NativeUIError):flow.submit_address(self.DOMAIN)
+            self.assertEqual([],native.calls)
+        native=NativePhone();native.address_open=True;flow=native.flow();native.ui.check_continuity=lambda:False
+        with self.assertRaisesRegex(NativeUIError,'lost its bound'):flow.submit_address(self.DOMAIN)
+        self.assertEqual([],native.calls)
+
+    def test_phone_enter_lost_reply_or_unsupported_sdk_never_falls_back_or_replays(self):
+        for delivered in (False,True):
+            native=NativePhone('goto-ignored');original=native.call;keys=[]
+            def lost(method,path,body=None):
+                if method=='POST'and path.endswith('/press_keycode'):
+                    keys.append(body)
+                    if delivered:original(method,path,body)
+                    raise RuntimeError('synthetic SDK key response unavailable')
+                return original(method,path,body)
+            native.call=lost
+            with self.subTest(delivered=delivered),self.assertRaises(NativeUIError):
+                native.flow().enter_domain(self.DOMAIN,self.DOMAIN,'controlled.test')
+            self.assertEqual([{'keycode':66}],keys);self.assertTrue(native.state['normalNavigation']['addressOwned'])
+            native.call=original;native.invoke('places.close',{})
+            self.assertEqual(int(delivered),native.inputs.count('editor-enter'))
+
+    def test_phone_enter_keeps_post_input_candidate_and_process_checks(self):
+        for changed in ('process','installed'):
+            native=NativePhone('goto-ignored');adapter=self.domain_adapter(native);original=native.call
+            def dispatch(method,path,body=None):
+                value=original(method,path,body)
+                if method=='POST'and path.endswith('/press_keycode'):
+                    if changed=='process':native.process='31416:foreign-start'
+                    else:native.identity['sourceRevision']='f'*40
+                return value
+            native.call=dispatch
+            with patch.dict(os.environ,self.domain_environment(),clear=True),self.subTest(changed=changed),self.assertRaises((ValueError,NativeUIError)):
+                adapter.invoke('owned-target','navigation.enter-domain',{'url':self.DOMAIN})
+            self.assertEqual(1,native.inputs.count('editor-enter'));self.assertTrue(native.state['normalNavigation']['addressOwned'])
+
+    def test_phone_ime_reader_uses_only_the_mapped_bounded_native_read_and_strict_parser(self):
+        from types import SimpleNamespace
+        import appium_adapter as phone
+        adapter=phone.PhoneAppiumAdapter.__new__(phone.PhoneAppiumAdapter);adapter.candidate=object()
+        adapter.target=lambda _selector:{'capabilities':{'appium:udid':'explicit-host-seam','appium:adbPort':5273}}
+        with tempfile.TemporaryDirectory()as temporary:
+            actual=Path(temporary)/'native-ime';actual.write_text('mInputShown=false\n')
+            calls=[]
+            def execute(arguments,*,target):
+                calls.append((arguments,target));return actual.read_text()
+            with patch.object(phone,'PhoneAdapter',return_value=SimpleNamespace(adb=SimpleNamespace(execute=execute))),patch.dict(os.environ,{'ANDROID_ADB_SERVER_PORT':'5273','ADB_SERVER_SOCKET':''}):
+                for bad in ('','5037'):
+                    with patch.dict(os.environ,{'ANDROID_ADB_SERVER_PORT':bad}),self.assertRaisesRegex(ValueError,'PHONE_NORMAL_IME_NAMESPACE_CHANGED'):adapter.phone_ime_state('owned')
+                with patch.dict(os.environ,{'ADB_SERVER_SOCKET':'foreign'}),self.assertRaisesRegex(ValueError,'PHONE_NORMAL_IME_NAMESPACE_CHANGED'):adapter.phone_ime_state('owned')
+                self.assertEqual([],calls)
+                self.assertIs(adapter.phone_ime_state('owned'),False)
+                actual.write_text('mInputShown=true\n');self.assertIs(adapter.phone_ime_state('owned'),True)
+                actual.write_text('native field missing')
+                with self.assertRaises(NativeUIError):adapter.phone_ime_state('owned')
+            self.assertEqual([(['shell','dumpsys input_method | grep -a -F mInputShown= | head -c 131073'],'explicit-host-seam')]*3,calls)
+
+    def test_phone_ime_actual_fixed_pipeline_projects_all_fields_before_size_bound(self):
+        from types import SimpleNamespace
+        import appium_adapter as phone
+        adapter=phone.PhoneAppiumAdapter.__new__(phone.PhoneAppiumAdapter);adapter.candidate=object()
+        adapter.target=lambda _selector:{'capabilities':{'appium:udid':'explicit-host-seam','appium:adbPort':5273}}
+        with tempfile.TemporaryDirectory()as temporary:
+            directory=Path(temporary);dump=directory/'actual-dump'
+            executable=directory/'dumpsys'
+            executable.write_text('#!/bin/sh\n[ "$1" = input_method ] || exit 3\nexec cat "$PHONE_TEST_IME_DUMP"\n')
+            executable.chmod(0o700);calls=[]
+            def execute(arguments,*,target):
+                self.assertEqual(['shell','dumpsys input_method | grep -a -F mInputShown= | head -c 131073'],arguments)
+                self.assertEqual('explicit-host-seam',target);calls.append(1)
+                return subprocess.run(['sh','-c',arguments[1]],capture_output=True,text=True,
+                    check=True,timeout=5).stdout
+            environment={'ANDROID_ADB_SERVER_PORT':'5273','ADB_SERVER_SOCKET':'',
+                'PATH':str(directory)+os.pathsep+os.environ.get('PATH',''), 'PHONE_TEST_IME_DUMP':str(dump)}
+            unrelated=('unrelated-private-context\n'*6000)
+            self.assertGreater(len(unrelated.encode()),131072)
+            with patch.object(phone,'PhoneAdapter',return_value=SimpleNamespace(adb=SimpleNamespace(execute=execute))),patch.dict(os.environ,environment):
+                for shown in (False,True):
+                    dump.write_text(unrelated+'mInputShown='+str(shown).lower()+'\n')
+                    self.assertIs(adapter.phone_ime_state('owned'),shown)
+                for fields in ('mInputShown=false\nmInputShown=true\n','mInputShown=invalid\n',
+                        'no visibility field\n','mInputShown=false\0\n','mInputShown=false '+('x'*131073)+'\n'):
+                    dump.write_text(unrelated+fields)
+                    with self.subTest(fieldCaseLength=len(fields)),self.assertRaises(NativeUIError):
+                        adapter.phone_ime_state('owned')
+            self.assertEqual(7,len(calls))
+
+    def test_two_fresh_absence_reads_survive_slow_guards_only_with_supported_bound(self):
+        class SlowClosePhone(NativePhone):
+            # Explicit latency/visibility seam only, not a claim about Job15's
+            # unretained response values. Each complete guard costs 1.5s;
+            # the dialog closes within 8.5s of wait_absent starting.
+            def __init__(self, timeout, ignored=False, foreign=False):
+                super().__init__()
+                self.close_at = None; self.lookups = []; self.ignored = ignored
+                def guard():
+                    self.clock += 1.5
+                    if foreign and self.field: raise RuntimeError('Host process boundary changed')
+                self.ui = NativeUI(self, 'owned-session', guard, timeout=timeout,
+                    monotonic=lambda: self.clock, sleep=self.sleep)
+
+            def call(self, method, path, body=None):
+                if self.close_at is not None and self.clock >= self.close_at:
+                    self.address_open = False
+                if method == 'POST' and path.endswith('/appium/device/press_keycode'):
+                    assert body == {'keycode':66}
+                    assert self.field_focused is True
+                    self.inputs.append('editor-enter')
+                    if not self.ignored: self.close_at = self.clock + 10.0
+                    return None
+                value = super().call(method, path, body)
+                if path.endswith('/elements') and body['value'].endswith('PhoneAddressField') and 'editor-enter' in self.inputs:
+                    self.lookups.append((self.clock, bool(value)))
+                return value
+
+        short = SlowClosePhone(10)
+        with self.assertRaisesRegex(NativeUIError, 'control did not disappear'):
+            short.flow().enter_domain(self.DOMAIN, self.DOMAIN, 'controlled.test')
+        self.assertEqual(1, short.inputs.count('editor-enter'))
+        self.assertFalse(short.address_open)
+        self.assertEqual(1, len([clock for clock, present in short.lookups if not present]))
+        self.assertTrue(short.state['normalNavigation']['addressOwned'])
+        bounded = SlowClosePhone(20)
+        self.assertEqual({'requested': True}, bounded.flow().enter_domain(self.DOMAIN, self.DOMAIN, 'controlled.test'))
+        absent = [clock for clock, present in bounded.lookups if not present]
+        self.assertEqual(2, len(absent)); self.assertGreaterEqual(absent[1] - absent[0], .3)
+        self.assertEqual(1, bounded.inputs.count('editor-enter'))
+        self.assertFalse(bounded.state['normalNavigation']['addressOwned'])
+        self.assertNotEqual(self.DOMAIN, bounded.current)  # No world arrival was synthesized.
+        ignored = SlowClosePhone(20, ignored=True)
+        with self.assertRaises(NativeUIError): ignored.flow().enter_domain(self.DOMAIN, self.DOMAIN, 'controlled.test')
+        self.assertTrue(ignored.address_open); self.assertTrue(ignored.state['normalNavigation']['addressOwned'])
+        self.assertEqual(1, ignored.inputs.count('editor-enter'))
+        changed = SlowClosePhone(20, foreign=True)
+        with self.assertRaises(NativeUIError): changed.flow().enter_domain(self.DOMAIN, self.DOMAIN, 'controlled.test')
+        self.assertNotIn('editor-enter', changed.inputs)
+
+    def test_scene_input_accepts_the_exact_approved_controlled_spawn_query(self):
+        from navigation_observation import arrived, VIEWPOINTS
+        for label, location in VIEWPOINTS.items():
+            with self.subTest(label=label):
+                native = NativePhone()
+                approved = native.scene + '?' + urlencode({'location': location})
+                native.profile['sceneUrl'] = approved
+                self.assertIs(native.profile, scene_configuration(native.profile, approved, approved))
+                native.arrive(native.scene + '?location=/0,0,4/0,0,0,1'
+                              if label != 'A' else native.scene + '?location=/2,0,4/0,0,0,1')
+                self.assertFalse(arrived(native.observe(), approved, label))
+                self.assertEqual({'requested': True}, native.flow().load_scene(approved))
+                self.assertEqual(approved, native.field)
+                self.assertEqual(['Go to destination', 'PhoneAddressField', 'editor-enter'], native.inputs)
+                self.assertTrue(arrived(native.observe(), approved, label))
+                self.assertFalse(native.address_open)
+                self.assertFalse(native.state['normalNavigation']['addressOwned'])
+
+    def test_scene_input_keeps_foreign_query_and_ignored_input_counterexamples_red(self):
+        from navigation_observation import arrived
+        native = NativePhone()
+        approved = native.scene + '?' + urlencode({'location': '/0,0,4/0,0,0,1'})
+        native.profile['sceneUrl'] = approved
+        for url in (native.scene, native.scene + '?location=/2,0,4/0,0,0,1',
+                    approved + '&foreign=1', approved + '&location=/0,0,4/0,0,0,1',
+                    approved + '#foreign', approved.replace('controlled.test', 'foreign.test'),
+                    native.scene + '?' + urlencode({'location': '/0,0,99/0,0,0,1'})):
+            with self.subTest(url=url):
+                with self.assertRaises((NativeUIError, ValueError)):
+                    scene_configuration(native.profile, url, approved)
+                with self.assertRaises((NativeUIError, ValueError)):
+                    native.flow().load_scene(url)
+                self.assertEqual([], native.inputs)
+        ignored = NativePhone('goto-ignored')
+        ignored.profile['sceneUrl'] = approved
+        ignored.arrive(ignored.scene + '?location=/2,0,4/0,0,0,1')
+        self.assertEqual({'requested': True}, ignored.flow().load_scene(approved))
+        self.assertFalse(arrived(ignored.observe(), approved, 'A'))
+        ignored_text = NativePhone('text-ignored')
+        ignored_text.profile['sceneUrl'] = approved
+        with self.assertRaises(NativeUIError):
+            ignored_text.flow().load_scene(approved)
+        self.assertNotIn('editor-enter', ignored_text.inputs)
+        self.assertTrue(ignored_text.state['normalNavigation']['addressOwned'])
+        ignored_text.invoke('places.close', {})
+        self.assertFalse(ignored_text.address_open)
+
+    def test_scene_admission_requires_exact_independent_environment_binding(self):
+        native = NativePhone()
+        approved = native.scene + '?' + urlencode({'location': '/0,0,4/0,0,0,1'})
+        native.profile['sceneUrl'] = approved
+        for environment in ('', None, native.scene,
+                            approved.replace('controlled.test', 'foreign.test'),
+                            native.scene + '?' + urlencode({'location': '/2,0,4/0,0,0,1'})):
+            with self.subTest(environment=environment), self.assertRaises((NativeUIError, ValueError)):
+                scene_configuration(native.profile, approved, environment)
+        self.assertEqual([], native.inputs)
+        self.assertIs(native.profile, scene_configuration(native.profile, approved, approved))
+        query_free = dict(native.profile, sceneUrl=native.scene)
+        self.assertIs(query_free, scene_configuration(query_free, native.scene, native.scene))
+
     def test_real_w3c_normal_flow_drives_the_actual_journey_oracle_and_persists_ownership(self):
         native = NativePhone()
         result = native.run()
@@ -163,7 +622,7 @@ class PhoneNavigationTests(unittest.TestCase):
         self.assertTrue(native.reports[0]['sequenceCompleted'])
         self.assertFalse(native.reports[0]['deviceAcceptance'])
         self.assertIn('Go to destination', native.inputs)
-        self.assertIn('PhoneAddressGoButton', native.inputs)
+        self.assertIn('editor-enter', native.inputs)
         self.assertIn('PLACES', native.inputs)
         self.assertEqual(2, native.inputs.count('goBack'))
         self.assertEqual(2, native.inputs.count('goForward'))

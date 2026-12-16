@@ -92,6 +92,12 @@ QUrl normalizeScriptURL(const QUrl& rawScriptURL) {
             fullNormal.setPath("/~/" + fullNormal.path().mid(defaultScriptLoc.path().size()));
         }
         return fullNormal;
+    } else if (rawScriptURL.scheme() == "qrc" && rawScriptURL.isValid() &&
+               rawScriptURL.authority().isEmpty() && rawScriptURL.path().startsWith('/')) {
+        // Bundled entity scripts resolve their companion textures, sounds and
+        // includes through this helper too. Retain rooted Qt resources without
+        // treating a remote authority or a relative resource path as local.
+        return rawScriptURL;
     } else if (rawScriptURL.scheme() == "http" || rawScriptURL.scheme() == "https" || rawScriptURL.scheme() == "atp") {
         return rawScriptURL;
     } else {
@@ -110,7 +116,8 @@ QUrl expandScriptUrl(const QUrl& rawScriptURL) {
     QUrl normalizedScriptURL = normalizeScriptURL(rawScriptURL);
     if (normalizedScriptURL.scheme() == "http" ||
         normalizedScriptURL.scheme() == "https" ||
-        normalizedScriptURL.scheme() == "atp") {
+        normalizedScriptURL.scheme() == "atp" ||
+        normalizedScriptURL.scheme() == "qrc") {
         return normalizedScriptURL;
     } else if (normalizedScriptURL.scheme() == "file") {
         if (normalizedScriptURL.path().startsWith("/~/")) {
@@ -146,7 +153,13 @@ QObject* scriptsModel();
 void ScriptEngines::addScriptEngine(ScriptManagerPointer manager) {
     if (!_isStopped) {
         QMutexLocker locker(&_allScriptsMutex);
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+        const auto before=_allKnownScriptManagers.size();
+#endif
         _allKnownScriptManagers.insert(manager);
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+        if (_allKnownScriptManagers.size()!=before && QCoreApplication::arguments().contains("--testScript")) { ++_featureKnownScriptRevision; }
+#endif
     }
 }
 
@@ -156,7 +169,13 @@ void ScriptEngines::removeScriptEngine(ScriptManagerPointer manager) {
     // because that method removes scripts from its list as it iterates them
     if (!_isStopped) {
         QMutexLocker locker(&_allScriptsMutex);
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+        const auto before=_allKnownScriptManagers.size();
+#endif
         _allKnownScriptManagers.remove(manager);
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+        if (_allKnownScriptManagers.size()!=before && QCoreApplication::arguments().contains("--testScript")) { ++_featureKnownScriptRevision; }
+#endif
     }
     std::lock_guard<std::mutex> lock(_subscriptionsToEntityScriptMessagesMutex);
     _managersSubscribedToEntityScriptMessages.remove(manager.get());
@@ -473,6 +492,90 @@ QStringList ScriptEngines::getRunningScripts() {
     return result;
 }
 
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+QVariantMap ScriptEngines::featureScriptWorkObservation(const QString& managerInstance, const QString& requestId) {
+    if (!QCoreApplication::arguments().contains("--testScript")) { return {}; }
+    QSet<ScriptManagerPointer> known;quint64 revision {0};
+    {
+        QMutexLocker lock(&_allScriptsMutex);
+        if (_allKnownScriptManagers.size()>128 || _featureKnownScriptRevision>9007199254740991ULL) { return {}; }
+        known=_allKnownScriptManagers;revision=_featureKnownScriptRevision;
+    }
+    ScriptManagerPointer selected;
+    for (const auto& manager:known) {
+        const auto member=manager ? manager->featureLoadMembership() : QVariantMap();
+        if (member.isEmpty()) { return {}; }
+        if (member.value("instance").toString()==managerInstance) {
+            if (selected) { return {}; }selected=manager;
+        }
+    }
+    if (!selected || !selected->isRunning() || selected->isStopping() || selected->isFinished()) { return {}; }
+    const auto original=selected->featureWorkObservation(requestId);
+    if (original.value("pending").toBool()) { return {{"pending",true}}; }
+    if (original.isEmpty() || original.value("manager").toMap()!=selected->featureLoadMembership()
+            || original.value("code").toMap()!=selected->featureSourceIdentity()) { return {}; }
+    QVariantList workers;
+    for (const auto& manager:known) {
+        const auto member=manager->featureLoadMembership();
+        if (member.isEmpty()) { return {}; }
+        workers.append(QVariantMap{{"membership",member},{"running",manager->isRunning()},
+            {"stopping",manager->isStopping()},{"finished",manager->isFinished()},{"done",manager->isDoneRunning()}});
+    }
+    {
+        QMutexLocker lock(&_allScriptsMutex);
+        if (_featureKnownScriptRevision!=revision) { return {}; }
+    }
+    if (!selected->isRunning() || selected->isStopping() || selected->isFinished()) { return {}; }
+    auto result=original;result.insert("complete",true);result.insert("revision",static_cast<qulonglong>(revision));
+    result.insert("workers",workers);return result;
+}
+
+QVariantMap ScriptEngines::featureScriptObservation() {
+    if (!QCoreApplication::arguments().contains("--testScript")) { return {}; }
+    QSet<ScriptManagerPointer> known;
+    quint64 knownRevision {0};bool knownComplete {true};
+    {
+        QMutexLocker lock(&_allScriptsMutex);
+        knownComplete=_allKnownScriptManagers.size()<=128 && _featureKnownScriptRevision<=9007199254740991ULL;
+        if (knownComplete) { known=_allKnownScriptManagers;knownRevision=_featureKnownScriptRevision; }
+    }
+    QMultiHash<QUrl, ScriptManagerPointer> managers;
+    {
+        QReadLocker lock(&_scriptManagersHashLock);
+        if (_scriptManagersHash.size() > 128) { return {}; }
+        managers = _scriptManagersHash;
+    }
+    QVariantList rows;
+    for (auto it = managers.cbegin(); it != managers.cend(); ++it) {
+        const auto manager = it.value();
+        if (!manager) { return {}; }
+        const auto required = manager->featureRequiredModules();
+        const auto code = manager->featureSourceIdentity();
+        if (required.isEmpty() || code.isEmpty()) { return {}; }
+        rows.append(QVariantMap{{"url", it.key().toString()}, {"running", manager->isRunning()},
+            {"stopping", manager->isStopping()}, {"finished", manager->isFinished()}, {"required", required}, {"code", code},
+            {"compiled",manager->featureCompiledSources()}});
+    }
+    const auto loads = ScriptManager::featureLoadHistory();
+    if (loads.isEmpty()) { return {}; }
+    QVariantList knownRows;
+    for (const auto& manager:known) {
+        const auto membership=manager ? manager->featureLoadMembership() : QVariantMap();
+        if (membership.isEmpty()) { knownComplete=false;break; }
+        knownRows.append(membership);
+    }
+    {
+        QMutexLocker lock(&_allScriptsMutex);
+        if (_featureKnownScriptRevision!=knownRevision) { knownComplete=false; }
+    }
+    const QVariantMap memberships=knownComplete
+        ? QVariantMap{{"complete",true},{"revision",static_cast<qulonglong>(knownRevision)},{"managers",knownRows}}
+        : QVariantMap{{"complete",false}};
+    return {{"complete", true}, {"engines", rows}, {"sourceIdentityVersion", 1},
+        {"loadSourceVersion", 1}, {"loads", loads},{"membershipSourceVersion",1},{"membership",memberships},{"compiledSourceVersion",1}};
+}
+#endif
+
 void ScriptEngines::stopAllScripts(bool restart) {
     QtConcurrent::run([this, restart] {
         QHash<QUrl, ScriptManagerPointer> scriptManagersHashCopy;
@@ -636,14 +739,16 @@ void ScriptEngines::onScriptEngineLoaded(const QString& rawScriptURL) {
     ScriptManagerPointer scriptEngine = qobject_cast<ScriptManager*>(sender())->shared_from_this();
     Q_ASSERT(scriptEngine != nullptr);
 
-    launchScriptEngine(scriptEngine);
-
     {
         QWriteLocker lock(&_scriptManagersHashLock);
         QUrl url = QUrl(rawScriptURL);
         QUrl normalized = normalizeScriptURL(url);
         _scriptManagersHash.insert(normalized, scriptEngine);
     }
+
+    // An initial syntax failure can finish immediately on the worker. Make
+    // the manager discoverable before starting it so completion removes it.
+    launchScriptEngine(scriptEngine);
 
     // Update settings with new script
     saveScripts();

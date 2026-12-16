@@ -13,6 +13,9 @@
 #define hifi_TextureCache_h
 
 #include <gpu/Texture.h>
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include "../../../../tests/device/native/CreateTextureState.h"
+#endif
 
 #include <QImage>
 #include <QMap>
@@ -58,6 +61,9 @@ public:
     ~NetworkTexture() override;
 
     QString getType() const override { return "NetworkTexture"; }
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    QVariantMap e2eOriginalTextureObservation() const { return _e2eCreateTexture.read(); }
+#endif
 
     int getOriginalWidth() const { return _textureSource->getGPUTexture() ? _textureSource->getGPUTexture()->getOriginalWidth() : 0; }
     int getOriginalHeight() const { return _textureSource->getGPUTexture() ? _textureSource->getGPUTexture()->getOriginalHeight() : 0; }
@@ -109,6 +115,10 @@ private:
     friend class ImageReader;
 
     image::TextureUsage::Type _type { image::TextureUsage::UNUSED_TEXTURE };
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    void e2eRecordCreateTexture();
+    overte::e2e::CreateTextureState _e2eCreateTexture;
+#endif
     image::ColorChannel _sourceChannel;
 
     enum class ResourceType {

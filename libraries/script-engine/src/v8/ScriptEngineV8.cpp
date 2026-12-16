@@ -17,6 +17,7 @@
 #include "V8PropertyCopy.h"
 
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <mutex>
 #include <thread>
@@ -44,6 +45,7 @@
 #include <shared/AbstractLoggerInterface.h>
 
 #include <Profile.h>
+#include <Finally.h>
 
 #include <v8-profiler.h>
 
@@ -695,6 +697,63 @@ ScriptValue ScriptEngineV8::evaluateInClosure(const ScriptValue& _closure,
     return result;
 }
 
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+int ScriptEngineV8::featureFunctionScriptId(v8::Local<v8::Function> function) const {
+    if (!_manager || !QCoreApplication::arguments().contains("--testScript") || function.IsEmpty()
+            || QThread::currentThread()!=_manager->thread() || !_v8Isolate || !_v8Isolate->IsCurrent()) { return 0; }
+    // Bound wrappers have no own JS body. Follow actual V8 targets without JS
+    // property access or Function.toString; unknown/deep/native origins stay zero.
+    for (int depth=0;depth<16;++depth) {
+        const auto bound=function->GetBoundFunction();
+        if (bound.IsEmpty() || !bound->IsFunction()) { return function->ScriptId()>0 ? function->ScriptId() : 0; }
+        function=bound.As<v8::Function>();
+    }
+    return 0;
+}
+
+int ScriptEngineV8::featureFunctionScriptId(const ScriptValue& function) const {
+    if (!_manager || !QCoreApplication::arguments().contains("--testScript")
+            || QThread::currentThread()!=_manager->thread() || !_v8Isolate || !_v8Isolate->IsCurrent()) { return 0; }
+    const auto original=ScriptValueV8Wrapper::unwrap(function);
+    if (!original || original->getV8Engine()!=this) { return 0; }
+    v8::HandleScope handles(_v8Isolate);const auto value=original->toV8Value().constGet();
+    return value.IsEmpty() || !value->IsFunction() ? 0 : featureFunctionScriptId(value.As<v8::Function>());
+}
+
+int ScriptEngineV8::featureCurrentScriptId() const {
+    if (!_manager || !QCoreApplication::arguments().contains("--testScript")
+            || QThread::currentThread()!=_manager->thread() || !_v8Isolate || !_v8Isolate->IsCurrent()) { return 0; }
+    // Inspect the actual nearest JS frame at native method dispatch. A script
+    // name/sourceURL can be forged; the original V8 ID selects native bytes.
+    const auto trace=v8::StackTrace::CurrentStackTrace(_v8Isolate,1,v8::StackTrace::kScriptId);
+    if (trace.IsEmpty() || trace->GetFrameCount()!=1) { return 0; }
+    const auto frame=trace->GetFrame(_v8Isolate,0);
+    return frame.IsEmpty() ? 0 : frame->GetScriptId();
+}
+
+void ScriptEngineV8::featureRecordCompilation(v8::Local<v8::Script> script, v8::Local<v8::String> actualCode) {
+    if (!_manager || !QCoreApplication::arguments().contains("--testScript")) { return; }
+    if (QThread::currentThread()!=_manager->thread() || script.IsEmpty() || actualCode.IsEmpty()) {
+        _manager->featureCompiledSource(0,QString(),QString());return;
+    }
+    const auto original=script->GetUnboundScript();
+    const auto resource=original->GetScriptName();
+    if (actualCode->Length()>4194304 || resource.IsEmpty() || !resource->IsString()
+            || resource.As<v8::String>()->Length()>4096) {
+        _manager->featureCompiledSource(0,QString(),QString());return;
+    }
+    // Hash the actual V8 UTF-16 string supplied to Compile, after the existing
+    // UTF-8 conversion. Disk text or a pre-conversion QString cannot stand in.
+    v8::String::Value codeUnits(getIsolate(),actualCode);
+    v8::String::Value nameUnits(getIsolate(),resource);
+    if ((*codeUnits==nullptr && codeUnits.length()!=0) || (*nameUnits==nullptr && nameUnits.length()!=0)) {
+        _manager->featureCompiledSource(0,QString(),QString());return;
+    }
+    _manager->featureCompiledSource(original->GetId(),QString::fromUtf16(*nameUnits,nameUnits.length()),
+        QString::fromUtf16(*codeUnits,codeUnits.length()));
+}
+#endif
+
 ScriptValue ScriptEngineV8::evaluate(const QString& sourceCode, const QString& fileName) {
     if (isEvaluationAborted()) { return ScriptValue(); }
 
@@ -721,9 +780,11 @@ ScriptValue ScriptEngineV8::evaluate(const QString& sourceCode, const QString& f
     v8::Context::Scope contextScope(context);
     v8::ScriptOrigin scriptOrigin(v8::String::NewFromUtf8(getIsolate(), fileName.toStdString().c_str()).ToLocalChecked());
     v8::Local<v8::Script> script;
+    v8::Local<v8::String> actualSource;
     {
         v8::TryCatch tryCatch(getIsolate());
-        if (!v8::Script::Compile(context, v8::String::NewFromUtf8(getIsolate(), sourceCode.toStdString().c_str()).ToLocalChecked(), &scriptOrigin).ToLocal(&script)) {
+        actualSource=v8::String::NewFromUtf8(getIsolate(),sourceCode.toStdString().c_str()).ToLocalChecked();
+        if (!v8::Script::Compile(context, actualSource, &scriptOrigin).ToLocal(&script)) {
             if (tryCatch.HasTerminated() || _v8Isolate->IsExecutionTerminating()) {
                 setUncaughtException(tryCatch, "script compilation terminated");
                 _evaluatingCounter--;
@@ -747,6 +808,9 @@ ScriptValue ScriptEngineV8::evaluate(const QString& sourceCode, const QString& f
         }
     }
 
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    featureRecordCompilation(script,actualSource);
+#endif
     v8::Local<v8::Value> result;
     v8::TryCatch tryCatchRun(getIsolate());
     if (!script->Run(context).ToLocal(&result)) {
@@ -966,12 +1030,12 @@ Q_INVOKABLE ScriptValue ScriptEngineV8::evaluate(const ScriptProgramPointer& pro
             if (!v8Program.constGet()->Run(context).ToLocal(&result)) {
                 Q_ASSERT(tryCatchRun.HasCaught());
                 auto runError = tryCatchRun.Message();
-                if (tryCatchRun.HasTerminated() || _v8Isolate->IsExecutionTerminating() || runError.IsEmpty()) {
-                    setUncaughtException(tryCatchRun, "script evaluation");
-                } else {
+                if (!tryCatchRun.HasTerminated() && !_v8Isolate->IsExecutionTerminating() && !runError.IsEmpty()) {
                     errorValue = ScriptValue(new ScriptValueV8Wrapper(this, V8ScriptValue(this, runError->Get())));
-                    raiseException(errorValue, "evaluation error");
                 }
+                // Retain the same uncaught state as source-string evaluation.
+                // Reporting alone must not let a failed initial program run on.
+                setUncaughtException(tryCatchRun, "script evaluation");
                 hasFailed = true;
             } else {
                 // V8TODO this is just to check if run will always return false for uncaught exception
@@ -1172,12 +1236,46 @@ ScriptValue ScriptEngineV8::undefinedValue() {
 }
 
 void ScriptEngineV8::abortEvaluation() {
+    _abortGeneration.fetch_add(1);
+    _cleanupRunning.store(false);
     _abortRequested.store(true);
     // V8 permits termination from another thread without acquiring its Locker.
     // Taking a scope/Locker here would wait for the very script being stopped.
     // The engine owns this isolate for its lifetime; this does not interrupt a
     // blocking native callback or prove that manager teardown has completed.
     _v8Isolate->TerminateExecution();
+}
+
+void ScriptEngineV8::runCleanup(const std::function<void()>& cleanup) {
+    if (QThread::currentThread() != thread() || !_abortRequested.load() || _cleanupStarted.exchange(true)) {
+        return;
+    }
+    // stop() must interrupt ordinary JS immediately. Only scriptEnding gets
+    // this one terminal window so it can remove its entities and tablet UI.
+    // A concurrent stop or the watchdog closes the window without a Locker.
+    const auto generation = _abortGeneration.load();
+    std::mutex mutex;
+    std::condition_variable changed;
+    bool finished = false;
+    std::thread watchdog;
+    Finally finish([&] {
+        _cleanupRunning.store(false);
+        _v8Isolate->TerminateExecution();
+        { std::lock_guard<std::mutex> lock(mutex); finished = true; }
+        changed.notify_one();
+        if (watchdog.joinable()) { watchdog.join(); }
+    });
+    _cleanupRunning.store(true);
+    _v8Isolate->CancelTerminateExecution();
+    if (_abortGeneration.load() != generation) { return; }
+    watchdog = std::thread([&] {
+        std::unique_lock<std::mutex> lock(mutex);
+        if (!changed.wait_for(lock, std::chrono::milliseconds(500), [&] { return finished; })) {
+            abortEvaluation();
+        }
+    });
+    // As with abortEvaluation, a blocking native callback cannot be preempted.
+    cleanup();
 }
 
 void ScriptEngineV8::clearExceptions() {

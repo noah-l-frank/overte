@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -104,6 +105,16 @@ def load_modules(path: Path, suite: str) -> list[dict]:
     return selected
 
 
+def validate_required_setup(modules: list[dict], identifiers: list[str]) -> set[str]:
+    for identifier in identifiers:
+        validate_identifier(identifier, "required setup id")
+    if len(set(identifiers)) != len(identifiers):
+        fail("required setup ids must be unique")
+    if identifiers != [module["id"] for module in modules[:len(identifiers)]]:
+        fail("required setup ids must form the selected catalog prefix in order")
+    return set(identifiers)
+
+
 def adapter_call(command: list[str], action: str, target: str | None = None,
                  timeout: int = 30, *, operation: str | None = None,
                  environment: dict[str, str] | None = None) -> object:
@@ -114,6 +125,7 @@ def adapter_call(command: list[str], action: str, target: str | None = None,
         argv += ["--operation", operation, "--arguments", "{}"]
     adapter_environment = os.environ.copy() if environment is None else environment.copy()
     for name in ('OVERTE_E2E_TABLET_POLICY', 'OVERTE_E2E_WEB_VIDEO_ROIS',
+                 'OVERTE_E2E_FEATURE_READER_TOKEN', 'OVERTE_E2E_FEATURE_IMAGE_POLICY',
                  'OVERTE_E2E_SCRIPTS_CONTROL_TOKEN', 'OVERTE_E2E_CREATE_CONTROL_TOKEN'):
         adapter_environment.pop(name, None)
     try:
@@ -246,12 +258,108 @@ def redact(text: str, private_values: set[str]) -> str:
     return text
 
 
+class PreparedModuleArtifacts:
+    """Current-invocation ownership of empty artifact directories for discovery.
+
+    Adapter configuration may inspect its eventual private output boundary before
+    a module starts. Only this owner can claim those exact fresh directories;
+    their existence is never module execution or result evidence.
+    """
+    def __init__(self, output: Path, modules: list[dict]):
+        self.output = output
+        self.pid = os.getpid()
+        self.output_pin = self._pin(output)
+        if (output == ROOT or ROOT in output.parents or any(output.iterdir())
+                or self._pin(output) != self.output_pin):
+            fail("prepared module output must be a fresh empty owned boundary outside source")
+        identifiers = [module["id"] for module in modules]
+        for identifier in identifiers:
+            validate_identifier(identifier, "module id")
+        if len(set(identifiers)) != len(identifiers):
+            fail("prepared module ids must be unique")
+        self.root = output / "modules"
+        self.root.mkdir(mode=0o700)
+        self.root_pin = self._pin(self.root)
+        self.directories = {}
+        self.claimed = set()
+        try:
+            for module in modules:
+                path = self.root / module["id"]
+                path.mkdir(mode=0o700)
+                self.directories[module["id"]] = (path, self._pin(path))
+        except BaseException:
+            self.close()
+            raise
+
+    @staticmethod
+    def _pin(path: Path) -> tuple:
+        info = path.lstat()
+        if (path.resolve(strict=True) != path or not stat.S_ISDIR(info.st_mode)
+                or path.is_symlink() or os.name != "nt" and
+                (info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700)):
+            fail("module artifact boundary is not an owned private directory")
+        return info.st_dev, info.st_ino, info.st_uid, stat.S_IMODE(info.st_mode)
+
+    def _roots(self) -> None:
+        if (os.getpid() != self.pid or self._pin(self.output) != self.output_pin
+                or self._pin(self.root) != self.root_pin):
+            fail("prepared module artifact owner changed")
+
+    def verify_unclaimed(self) -> None:
+        self._roots()
+        for identifier, (path, pin) in self.directories.items():
+            if self._pin(path) != pin or identifier not in self.claimed and any(path.iterdir()):
+                fail("prepared module artifact directory changed or is not empty")
+
+    def claim(self, identifier: str, path: Path) -> None:
+        self._roots()
+        expected = self.directories.get(identifier)
+        if (identifier in self.claimed or expected is None or expected[0] != path
+                or self._pin(path) != expected[1] or any(path.iterdir())):
+            fail("module artifact directory does not match its fresh prepared owner")
+        self.claimed.add(identifier)
+
+    def close(self) -> None:
+        # Keep used module evidence. Remove only our still-empty, unchanged
+        # preparation directories, never foreign/injected contents or paths.
+        self.verify_unclaimed()
+        for identifier, (path, _pin) in self.directories.items():
+            if identifier not in self.claimed:
+                path.rmdir()
+        if not any(self.root.iterdir()):
+            self.root.rmdir()
+
+    def __enter__(self):
+        self.verify_unclaimed()
+        return self
+
+    def __exit__(self, *_exc):
+        self.close()
+
+
 def run_module(module: dict, catalog: Path, environment: dict[str, str],
                artifact_dir: Path, selector: str, private_values: set[str],
                adapter_command: list[str],
-               capabilities: set[str]) -> dict:
-    artifact_dir.mkdir(parents=True, mode=0o700)
+               capabilities: set[str], *, prepared: PreparedModuleArtifacts | None = None) -> dict:
+    if prepared is None:
+        if artifact_dir.resolve(strict=False) != artifact_dir.absolute():
+            fail("module artifact path must not contain a symlink")
+        artifact_dir.mkdir(parents=True, mode=0o700)
+        PreparedModuleArtifacts._pin(artifact_dir)
+    else:
+        if type(prepared) is not PreparedModuleArtifacts:
+            fail("module artifact preparation owner is invalid")
+        prepared.claim(module["id"], artifact_dir)
+    artifact_pin = PreparedModuleArtifacts._pin(artifact_dir)
+
+    def artifact_guard():
+        if prepared is not None:
+            prepared.verify_unclaimed()
+        if PreparedModuleArtifacts._pin(artifact_dir) != artifact_pin:
+            fail("module artifact directory changed during execution")
+
     invalid = artifact_dir / "INVALID"
+    artifact_guard()
     invalid.write_text("Module did not complete successfully.\n", encoding="utf-8")
     command = resolve_module_command(catalog, module["command"])
     started = time.monotonic()
@@ -270,6 +378,7 @@ def run_module(module: dict, catalog: Path, environment: dict[str, str],
         stop_process(process)
         output, _ = process.communicate()
     output = bounded(redact(output, private_values))
+    artifact_guard()
     (artifact_dir / "module.log").write_text(output, encoding="utf-8")
     status = ("skipped" if process.returncode == 77 else
               "error" if process.returncode == 75 else
@@ -282,6 +391,7 @@ def run_module(module: dict, catalog: Path, environment: dict[str, str],
         try:
             capture_environment = environment.copy()
             for name in ('OVERTE_E2E_TABLET_POLICY', 'OVERTE_E2E_WEB_VIDEO_ROIS',
+                         'OVERTE_E2E_FEATURE_READER_TOKEN', 'OVERTE_E2E_FEATURE_IMAGE_POLICY',
                          'OVERTE_E2E_SCRIPTS_CONTROL_TOKEN', 'OVERTE_E2E_CREATE_CONTROL_TOKEN'):
                 capture_environment.pop(name, None)
             capture = subprocess.run(
@@ -295,6 +405,7 @@ def run_module(module: dict, catalog: Path, environment: dict[str, str],
         except (OSError, subprocess.TimeoutExpired):
             detail = "Failure screenshot capture was unavailable."
         output += "\n" + bounded(redact(detail, private_values)) + "\n"
+    artifact_guard()
     (artifact_dir / "module.log").write_text(output, encoding="utf-8")
     if status == "passed":
         invalid.unlink()
@@ -432,6 +543,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--keep-running", action="store_true")
     parser.add_argument("--require-complete", action="store_true",
                         help="treat missing module capabilities as infrastructure errors")
+    parser.add_argument("--required-setup", action="append", default=[], metavar="ID",
+                        help="ordered selected catalog prefix; stop remaining rows unless every setup passes")
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--candidate-artifact", type=Path,
                         help="exact candidate bytes; requires both expected identity flags")
@@ -446,6 +559,7 @@ def main() -> int:
     catalog_path = args.catalog.resolve()
     manifest = validate_manifest(manifest_path)
     modules = load_modules(catalog_path, args.suite)
+    required_setup = validate_required_setup(modules, args.required_setup)
     if args.list:
         for module in modules:
             print(f"{module['id']}: {module['description']}")
@@ -464,19 +578,34 @@ def main() -> int:
         tablet_policy_path = args.tablet_policy.resolve()
         load_tablet_product_policy(tablet_policy_path)
     command = load_command(manifest_path)
+    if args.output_dir:
+        output = Path(os.path.abspath(args.output_dir))
+        if output.resolve(strict=False) != output:
+            fail("output directory must not contain a symlink")
+        if output.exists() and (not output.is_dir() or any(output.iterdir())):
+            fail("output directory must be absent or empty")
+    else:
+        output = Path(tempfile.mkdtemp(prefix="overte-device-run-")).resolve()
+    if output == ROOT or ROOT in output.parents:
+        fail("device artifacts must be stored outside the source worktree")
+    output.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with PreparedModuleArtifacts(output, modules) as prepared:
+        return execute_prepared(args, manifest, manifest_path, catalog_path, modules,
+                                command, output, identity, tablet_policy_path,
+                                required_setup, prepared)
+
+
+def execute_prepared(args, manifest: dict, manifest_path: Path, catalog_path: Path,
+                     modules: list[dict], command: list[str], output: Path, identity,
+                     tablet_policy_path, required_setup: set[str],
+                     prepared: PreparedModuleArtifacts) -> int:
+    prepared.verify_unclaimed()
     target = discover(command, args.target, args.allow_virtual)
+    prepared.verify_unclaimed()
     selector = target["selector"]
     validate_capabilities(target["capabilities"])
     capabilities = set(target["capabilities"])
-    if args.output_dir:
-        output = args.output_dir.resolve()
-        if output.exists() and (not output.is_dir() or any(output.iterdir())):
-            fail("output directory must be absent or empty")
-        output.mkdir(parents=True, exist_ok=True, mode=0o700)
-    else:
-        output = Path(tempfile.mkdtemp(prefix="overte-device-run-"))
-    if output == ROOT or ROOT in output.parents:
-        fail("device artifacts must be stored outside the source worktree")
+    identity_bound = False
     run_started_epoch_ms = int(time.time() * 1000)
     run_started_monotonic = time.monotonic()
 
@@ -535,6 +664,8 @@ def main() -> int:
                         if (module["id"] == "scene"
                                 and environment.get("OVERTE_E2E_REQUIRE_FIXTURE_SCREENSHOT") == "1"):
                             blocked_reason = "Blocked because controlled test world verification is unavailable"
+                        if module["id"] in required_setup:
+                            blocked_reason = "Blocked because required setup did not pass"
                         continue
                     artifact = output / "modules" / module["id"]
                     module_env = environment | {"OVERTE_DEVICE_ARTIFACT_DIR": str(artifact)}
@@ -547,9 +678,11 @@ def main() -> int:
                             command, capabilities)
                     print(f"[{module['id']}] {module['description']}", flush=True)
                     result = run_module(module, catalog_path, module_env, artifact, selector,
-                                        private_values, command, capabilities)
+                                        private_values, command, capabilities, prepared=prepared)
                     results.append(result)
-                    if (module["id"] == "scene" and result["status"] != "passed"
+                    if module["id"] in required_setup and result["status"] != "passed":
+                        blocked_reason = "Blocked because required setup did not pass"
+                    elif (module["id"] == "scene" and result["status"] != "passed"
                             and environment.get("OVERTE_E2E_REQUIRE_FIXTURE_SCREENSHOT") == "1"):
                         blocked_reason = "Blocked because the controlled test world failed its prerequisites"
                     elif result["status"] == "error":
@@ -595,7 +728,8 @@ def main() -> int:
                         "status": "error", "returncode": 75,
                         "durationSeconds": 0.0, "output": str(error) + "\n"})
     summary = {"schemaVersion": 1, "adapter": manifest["id"], "suite": args.suite,
-               "status": "failed" if any(r["status"] in {"failed", "error"} for r in results) else "passed",
+               "status": "failed" if any(r["status"] in {"failed", "error"}
+                   or (r["id"] in required_setup and r["status"] != "passed") for r in results) else "passed",
                "results": [{key: value for key, value in result.items() if key != "output"}
                            for result in results]}
     (output / "summary.json").write_text(

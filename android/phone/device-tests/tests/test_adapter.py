@@ -19,7 +19,7 @@ GENERIC_ANDROID_ADAPTER = (
     ADAPTER.parents[3] / "tests/device/adapters/android/adapter.py")
 
 MOCK_ADB = r'''#!/usr/bin/env python3
-import json, os, pathlib, sys, time
+import json, os, pathlib, shlex, sys, time
 args = sys.argv[1:]
 target = None
 if args[:1] == ["-s"]:
@@ -50,7 +50,21 @@ props = {
  "ro.product.cpu.abilist":"arm64-v8a,armeabi-v7a",
  "ro.build.version.sdk":"36", "ro.build.version.release":"16",
  "ro.opengles.version":"196610", "ro.kernel.qemu":os.environ.get("MOCK_QEMU", "0")}
-if shell[:1] == ["getprop"]:
+if len(shell) == 1 and shell[0].startswith("sh -c "):
+    command = shlex.split(shell[0])
+    if len(command) != 3 or command[:2] != ["sh", "-c"]:
+        raise SystemExit(3)
+    for line in command[2].splitlines():
+        if line.startswith("getprop ") and line[8:] in props:
+            print(props[line[8:]])
+        elif line == "pm list features":
+            print("feature:android.hardware.touchscreen")
+        else:
+            raise SystemExit(3)
+elif shell == ["getprop"]:
+    for name, value in props.items():
+        print(f"[{name}]: [{value}]")
+elif shell[:1] == ["getprop"]:
     print(props.get(shell[1], ""))
 elif shell == ["pm", "list", "features"]:
     print("feature:android.hardware.touchscreen")

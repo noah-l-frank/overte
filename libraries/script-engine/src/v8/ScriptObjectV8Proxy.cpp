@@ -14,6 +14,9 @@
 
 #include "ScriptObjectV8Proxy.h"
 #include "QmlPropertyThreadGate.h"
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include "../ScriptManager.h"
+#endif
 #include <v8-template.h>
 
 #include <QElapsedTimer>
@@ -933,6 +936,12 @@ ScriptMethodV8Proxy::ScriptMethodV8Proxy(ScriptEngineV8* engine, QObject* object
 }
 
 ScriptMethodV8Proxy::~ScriptMethodV8Proxy() {
+    // Weak callbacks already clear the handle before scheduling deleteLater.
+    // Qt may deliver that deletion outside a V8 invocation or after retirement.
+    if (_objectLifetime.IsEmpty()) {
+        return;
+    }
+    auto scopeGuard = _engine->getScopeGuard();
     auto isolate = _engine->getIsolate();
     Q_ASSERT(isolate->IsCurrent());
     v8::HandleScope handleScope(isolate);
@@ -1127,6 +1136,12 @@ void ScriptMethodV8Proxy::call(const v8::FunctionCallbackInfo<v8::Value>& argume
                                           _engine->currentContext()->parentContext());
         ScriptContextGuard guard(&ourContext);
         const QMetaMethod& meta = _metas[bestMeta];
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+        const auto featureMethod=meta.name();
+        const int featureScriptId=(featureMethod=="overrideAnimation" || featureMethod=="restoreAnimation" || featureMethod=="featureCaptureEvent")
+            ? _engine->featureCurrentScriptId() : 0;
+        ScriptManager::FeatureNativeCallScope featureNativeCall(_engine->manager(),featureMethod,featureScriptId);
+#endif
         int returnTypeId = meta.returnType();
         QVector <QGenericArgument> &qGenArgs = qGenArgsVectors[bestMeta];
 
@@ -1350,6 +1365,9 @@ int ScriptSignalV8Proxy::qt_metacall(QMetaObject::Call call, int id, void** argu
 
                 v8::TryCatch tryCatch(isolate);
                 auto invoke = [&] {
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+                    ScriptManager::FeatureCallbackScope featureCallback(_engine->manager(),false,_engine->featureFunctionScriptId(callback));
+#endif
                     auto maybeResult = callback->Call(functionContext, v8This, numArgs, args);
                     Q_UNUSED(maybeResult); // Signals don't have return values
                 };

@@ -13,6 +13,10 @@
 #define hifi_ModelCache_h
 
 #include <QtCore/QSharedPointer>
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include <QUuid>
+#include <QCryptographicHash>
+#endif
 
 #include <DependencyManager.h>
 #include <ResourceCache.h>
@@ -37,6 +41,31 @@ public:
     Geometry() = default;
     Geometry(const Geometry& geometry);
     virtual ~Geometry() = default;
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    QString e2eGeometryInstance() const { return _e2eIdentity.value; }
+    // Passive inspection of the actual render geometry's material resources.
+    // This never resolves/loads a URL or refreshes a cached texture.
+    QVariantMap e2eCreateTextures() const {
+        QVariantList rows;bool complete=true;
+        for (size_t index=0;index<_materials.size();++index) {
+            const auto material=_materials[index];if (!material) { continue; }
+            for (const auto& slot:material->getTextures()) {
+                const auto texture=slot.second.texture;if (!texture) { continue; }
+                if (rows.size()>=256) { return {{"complete",false},{"rows",rows}}; }
+                // Resource QObject/GPU state belongs to its owner thread.
+                // The renderer reads only this mutex-protected original copy.
+                auto original=texture->e2eOriginalTextureObservation();
+                complete=complete && original.value("complete").toBool();
+                original.insert("material",int(index));original.insert("channel",int(slot.first));original.insert("name",slot.second.name);
+                rows.append(original);
+                auto after=texture->e2eOriginalTextureObservation();
+                original.remove("material");original.remove("channel");original.remove("name");
+                complete=complete && original==after;
+            }
+        }
+        return {{"complete",complete},{"rows",rows}};
+    }
+#endif
 
     // Immutable over lifetime
     using GeometryMeshes = std::vector<std::shared_ptr<const graphics::Mesh>>;
@@ -76,6 +105,16 @@ protected:
     bool _waitForWearables { false };
 
 private:
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    // Copies represent different loaded/rendered geometry objects. Assignment
+    // also changes provenance; the copied object's identity is never adopted.
+    struct Identity {
+        QString value {QUuid::createUuid().toString(QUuid::WithoutBraces).remove('-')};
+        Identity() = default;
+        Identity(const Identity&) : Identity() {}
+        Identity& operator=(const Identity&) { value = QUuid::createUuid().toString(QUuid::WithoutBraces).remove('-'); return *this; }
+    } _e2eIdentity;
+#endif
     mutable bool _areTexturesLoaded { false };
 };
 

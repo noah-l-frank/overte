@@ -47,6 +47,9 @@
 #include <PathUtils.h>
 #include <PerfStat.h>
 #include <ScriptEngine.h>
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include <ScriptManager.h>
+#endif
 #include <ScriptEngineCast.h>
 #include <ScriptEngineLogging.h>
 #include <SharedUtil.h>
@@ -1269,8 +1272,16 @@ void MyAvatar::render(RenderArgs* renderArgs) {
 
 void MyAvatar::overrideAnimation(const QString& url, float fps, bool loop, float firstFrame, float lastFrame) {
     if (QThread::currentThread() != thread()) {
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+        const auto original=ScriptManager::featureNativeCallContext();
+        QMetaObject::invokeMethod(this,[this,url,fps,loop,firstFrame,lastFrame,original] {
+            ScriptManager::FeatureNativeCallScope nativeCall(original);
+            overrideAnimation(url,fps,loop,firstFrame,lastFrame);
+        });
+#else
         QMetaObject::invokeMethod(this, "overrideAnimation", Q_ARG(const QString&, url), Q_ARG(float, fps),
                                   Q_ARG(bool, loop), Q_ARG(float, firstFrame), Q_ARG(float, lastFrame));
+#endif
         return;
     }
     _skeletonModel->getRig().overrideAnimation(url, fps, loop, firstFrame, lastFrame);
@@ -1287,7 +1298,15 @@ void MyAvatar::overrideHandAnimation(bool isLeft, const QString& url, float fps,
 
 void MyAvatar::restoreAnimation() {
     if (QThread::currentThread() != thread()) {
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+        const auto original=ScriptManager::featureNativeCallContext();
+        QMetaObject::invokeMethod(this,[this,original] {
+            ScriptManager::FeatureNativeCallScope nativeCall(original);
+            restoreAnimation();
+        });
+#else
         QMetaObject::invokeMethod(this, "restoreAnimation");
+#endif
         return;
     }
     _skeletonModel->getRig().restoreAnimation();
@@ -1779,11 +1798,20 @@ void MyAvatar::handleChangedAvatarEntityData() {
             });
             continue;
         }
+        // Native dimensions are world-scaled. A saved local size must survive
+        // a fresh avatar joint scale during startup or a domain transition.
+        // Capture presence before sanitization marks every property changed;
+        // legacy blobs without localDimensions retain their existing behavior.
+        const bool hasLocalDimensions = properties.localDimensionsChanged();
+        const auto localDimensions = properties.getLocalDimensions();
         sanitizeAvatarEntityProperties(properties);
         if (canRezAvatarEntites) {
             entityTree->withWriteLock([&] {
                 EntityItemPointer entity = entityTree->addEntity(id, properties);
                 if (entity) {
+                    if (hasLocalDimensions) {
+                        entity->setUnscaledDimensions(localDimensions);
+                    }
                     packetSender->queueEditAvatarEntityMessage(entityTree, id);
                 }
             });
@@ -1808,9 +1836,17 @@ void MyAvatar::handleChangedAvatarEntityData() {
             });
         });
         if (!skip && canRezAvatarEntites) {
+            const bool hasLocalDimensions = properties.localDimensionsChanged();
+            const auto localDimensions = properties.getLocalDimensions();
             sanitizeAvatarEntityProperties(properties);
             entityTree->withWriteLock([&] {
                 if (entityTree->updateEntity(id, properties)) {
+                    if (hasLocalDimensions) {
+                        auto entity = entityTree->findEntityByID(id);
+                        if (entity) {
+                            entity->setUnscaledDimensions(localDimensions);
+                        }
+                    }
                     packetSender->queueEditAvatarEntityMessage(entityTree, id);
                 }
             });
@@ -1905,7 +1941,10 @@ bool MyAvatar::updateStaleAvatarEntityBlobs() const {
         entityTree->withReadLock([&] {
             EntityItemPointer entity = entityTree->findEntityByID(id);
             if (entity) {
-                properties = entity->getProperties();
+                EncodeBitstreamParams params;
+                auto desiredProperties = entity->getEntityProperties(params);
+                desiredProperties += PROP_LOCAL_DIMENSIONS;
+                properties = entity->getProperties(desiredProperties);
                 found = true;
             }
         });

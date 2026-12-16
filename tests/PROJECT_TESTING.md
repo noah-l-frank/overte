@@ -328,8 +328,91 @@ orders and real event-loop smoke tests. Python suite discovery fails if it finds
 no tests, so moving or removing a test directory cannot silently leave a green gate.
 
 Use `--suite NAME` to focus a run and `--fail-fast` to stop after the first
-failure. `--timeout` is a limit for each suite. The default continues after
-failures so one run can report independent problems.
+failure. `--timeout` is the ordinary per-suite limit. The quick device control
+plane receives at least 360 seconds for its sequential groups; its original
+child deadlines are unchanged. The default continues after failures so one run
+can report independent problems.
+
+Phone runtime regressions are expanded into the explicit groups in
+[`phone-runtime-groups.json`](../android/phone/tests/phone-runtime-groups.json).
+`--list` shows the actual group suites. The compatibility selector
+`--suite phone-e2e-runtime-regressions` selects every default Phone group; it
+never selects a smaller representative subset. Each group has its own minimum
+aggregate budget, independent of the ordinary `--timeout`, and uses four child
+workers by default. Every original file retains its original arguments. The
+original whole-file limits remain frozen as independent gold; only the explicit
+reviewed exceptions below change the applied file aggregate. No calibration
+extends an individual RPC, IPC, source freshness, checkpoint, lock, or quiet
+window, and no timeout becomes a successful result.
+
+The independently pinned
+[coverage baseline](../android/phone/tests/phone-runtime-coverage-baseline.json)
+records the original default 190 files in 17 groups, prepared-host 238 files
+in 25 groups, and one explicit extended composition in its own group. Coverage validation rejects missing, duplicate,
+unknown, foreign, or newly declared unregistered files before starting a child.
+Group membership proves source registration; a passing host group proves only
+its completed host checks. Neither establishes physical Phone acceptance. See
+[Phone testing](../docs/interfaces/android-phone/TESTING.md) for direct group use.
+
+Scheduler and coverage regressions are mandatory through the existing
+`device-jenkins` suite and its
+[Phone test exporter](device/jenkins/test_phone_host_groups.py). It re-exports
+both original test modules while preserving individual case identities for
+isolated unittest workers. This registration leaves the protected platform
+profile unchanged.
+
+### Reviewed whole-file host calibration
+
+[`phone-runtime-timeout-calibration.json`](../android/phone/tests/phone-runtime-timeout-calibration.json)
+is separate from the unchanged coverage baseline. It records complete
+successful file measurements, source and report hashes, and the exact allowed
+old/new limits. The reader rejects changed reasons, incomplete measurements,
+unknown additions, duplicate keys, and changed provenance before dispatch.
+These are retained external host diagnostic artifacts, identified by logical
+report roots and relative names; a checkout does not need private machine
+reports to execute the approved metadata.
+
+The uniform aggregate margin is `ceil((wholeFileSeconds * 1.5 + 15) / 30) * 30`.
+The explicitly reviewed near-cap entries also retain their complete successful
+measurements and individual contention rationale. The other entries exceeded
+their former whole-file limits. Near-cap usage or a timeout never adds an
+exception automatically. Partial prefixes and summed selected slow methods do
+not qualify a calibration.
+
+| Complete host file | Original seconds | Applied seconds | Passing cases | Measured seconds |
+| --- | ---: | ---: | ---: | ---: |
+| test_snapshots_feature_journey.py | 240 | 420 | 23 | 268.555 |
+| test_authentication_feature.py | 90 | 210 | 40 | 126.948 |
+| test_world_web_feature.py | 90 | 180 | 12 | 94.753 |
+| test_emote_inputs.py | 90 | 180 | 29 | 106.947 |
+| test_graphics_feature.py | 240 | 420 | 25 | 258.671 |
+| test_emote_run.py | 90 | 210 | 34 | 112.297 |
+| test_emote_feature.py | 90 | 270 | 15 | 165.900 |
+| test_navigation_feature.py | 90 | 150 | 16 | 85.642 |
+| test_emote_role_failure.py | 90 | 180 | 14 | 108.019 |
+| test_emote_actor.py | 90 | 450 | 34 | 276.324 |
+| test_snapshots_resident_actor.py | 90 | 180 | 17 | 109.528 |
+| test_emote_image_phase_retirement.py | 90 | 270 | 7 | 153.953 |
+| test_emote_background_effects.py | 90 | 150 | 19 | 81.089 |
+| test_emote_lifetime.py | 90 | 240 | 50 | 144.805 |
+| test_emote_observation.py | 90 | 150 | 35 | 83.457 |
+| test_emote_scene.py | 90 | 180 | 28 | 97.857 |
+| test_snapshots_actor_ordinary_stages.py | 90 | 150 | 14 | 74.537 |
+
+The Ordinary Stages entry uses a historical complete 14-case normal PASS at
+`d8e0c163c647b65099cc8be9bb4486c554307dad`, whose source bytes match the current
+file exactly. Its current four-worker invocation timed out after 12 cases. The
+retained provenance binds both results; the historical PASS approves budget
+headroom and does not qualify the current failed invocation.
+
+
+The group formula is recomputed from applied file limits plus the existing
+process and startup allowances. Normal group budgets remain at most 900 seconds;
+file membership and arguments remain unchanged. `original_file_timeout` exposes
+the frozen gold while `file_timeout` applies only the approved exact mapping.
+A diagnostic PASS with a larger observation budget is evidence for this review,
+not a normal Quick-profile or physical-device PASS. Normal qualification still
+requires the registered files to finish under their newly applied limits.
 
 ## Combined host profile for CI
 
@@ -346,7 +429,8 @@ Unlike the native `full` profile, `host` needs no configured Overte build.
 
 The full control-plane suite requires QML and writes its detailed report to
 `build/test-results/device-e2e-control-plane.xml`. Its total time limit is
-`--host-timeout`; other suites retain `--timeout`. On timeout the runner allows
+`--host-timeout`. Ordinary suites retain `--timeout`; the quick control-plane
+and Phone group minimum budgets described above also apply here. On timeout the runner allows
 up to five additional seconds to clean up isolated workers before forcing exit.
 On Linux, both outer runners also adopt and reap escaped descendants if a nested
 scheduler must be killed, with a separate one-second reaping deadline. Detached

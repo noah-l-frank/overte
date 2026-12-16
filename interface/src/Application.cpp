@@ -15,6 +15,7 @@
 #include "Application.h"
 #if defined(ANDROID_APP_PHONE_INTERFACE)
 #include <material-networking/PhoneKtxProbePool.h>
+#include "ui/LoginDialog.h"
 #endif
 #include <QRegularExpression>
 #include "ApplicationLifecycle.h"
@@ -73,6 +74,9 @@ overte::lifecycle::Gate& overte::lifecycle::applicationGate() {
 #include <hfm/ModelFormatRegistry.h>
 #include <input-plugins/InputPlugin.h>
 #include <input-plugins/KeyboardMouseDevice.h>
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+#include "../../tests/device/native/PhoneLifecycleMotion.h"
+#endif
 #include <LocationScriptingInterface.h>
 #include <LogHandler.h>
 #include "../../security/redaction/SafeDiagnostics.h"
@@ -138,6 +142,9 @@ overte::lifecycle::Gate& overte::lifecycle::applicationGate() {
 #include <ui/OctreeStatsProvider.h>
 #include <ui/OffscreenQmlSurfaceCache.h>
 #include <ui/Snapshot.h>
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+#include "../../tests/device/native/PhoneSnapshotCaptureFiles.h"
+#endif
 #include <ui/SnapshotAnimated.h>
 #include <ui/StandAloneJSConsole.h>
 #include <ui/Stats.h>
@@ -864,6 +871,9 @@ void Application::takeSnapshot(bool notify, bool includeAnimated, float aspectRa
     addSnapshotOperator(std::make_tuple([notify, includeAnimated, aspectRatio, filename, capture](const QImage& snapshot) {
         qApp->postLambdaEvent([snapshot, notify, includeAnimated, aspectRatio, filename, capture] {
             if (!capture->current()) { return; }
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+            overte::e2e::PhoneSnapshotCaptureFiles::Scope originalFileScope(capture->id);
+#endif
             QString path = DependencyManager::get<Snapshot>()->saveSnapshot(snapshot, filename, capture->id.isEmpty() ? TestScriptingInterface::getInstance()->getTestResultsLocation() : QString());
 
             if (path.isEmpty()) { DependencyManager::get<Snapshot>()->captureStatus(capture, "error", {}, "save-failed"); return; }
@@ -1230,8 +1240,21 @@ void Application::loadServerlessDomain(QUrl domainURL) {
 void Application::loadServerlessDomainWithTicket(QUrl domainURL,
         const overte::network::RequestTicket& navigationTicket) {
     if (QThread::currentThread() != thread()) {
-        QMetaObject::invokeMethod(this, [this, domainURL, navigationTicket] {
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+        const auto featureDelivery = _featurePhoneSceneLoads->begin("delivery",0,domainURL);
+#endif
+        QMetaObject::invokeMethod(this, [this, domainURL, navigationTicket
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+                , featureDelivery
+#endif
+                ] {
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+            if (featureDelivery) { featureDelivery->phase("running"); }
+#endif
             loadServerlessDomainWithTicket(domainURL, navigationTicket);
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+            if (featureDelivery) { featureDelivery->phase("delivered"); }
+#endif
         }, Qt::QueuedConnection);
         return;
     }
@@ -1257,11 +1280,17 @@ void Application::loadServerlessDomainWithTicket(QUrl domainURL,
     const auto loadTicket = _phoneServerlessLoadRequests.next();
 #endif
     const quint64 requestGeneration = ++_serverlessDomainRequestGeneration;
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+    const auto featureLoad = _featurePhoneSceneLoads->begin("request",requestGeneration,domainURL);
+#endif
 #if defined(ANDROID_APP_PHONE_INTERFACE)
     __android_log_print(ANDROID_LOG_INFO, "OvertePhoneRuntime",
         "world_request local=%d empty=%d", domainURL.isLocalFile(), domainURL.isEmpty());
 #endif
     if (domainURL.isEmpty()) {
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+        if (featureLoad) { featureLoad->phase("empty"); }
+#endif
         return;
     }
 #if defined(ANDROID_APP_PICO_INTERFACE)
@@ -1338,6 +1367,9 @@ void Application::loadServerlessDomainWithTicket(QUrl domainURL,
         this, trimmedUrl, DEFAULT_IS_OBSERVABLE, DEFAULT_CALLER_ID, "Application::loadServerlessDomain");
 
     if (!request) {
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+        if (featureLoad) { featureLoad->phase("failed"); }
+#endif
 #if defined(ANDROID_APP_PICO_INTERFACE)
         _picoServerlessLoadFailed = true;
 #endif
@@ -1345,8 +1377,14 @@ void Application::loadServerlessDomainWithTicket(QUrl domainURL,
     }
 
     connect(request, &ResourceRequest::finished, this, [=, this]() {
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+        if (featureLoad) { featureLoad->reply(static_cast<int>(request->getResult()),request->getData().size()); }
+#endif
 #if defined(ANDROID_APP_PHONE_INTERFACE)
         if (!navigationTicket.current() || !loadTicket.current()) {
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+            if (featureLoad) { featureLoad->phase("stale"); }
+#endif
             PHONE_LOADING("phase=serverless_stale stage=result");
             request->deleteLater();
             return;
@@ -1356,6 +1394,9 @@ void Application::loadServerlessDomainWithTicket(QUrl domainURL,
             request->getData().size(), requestGeneration == _serverlessDomainRequestGeneration);
 #endif
         if (requestGeneration != _serverlessDomainRequestGeneration) {
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+            if (featureLoad) { featureLoad->phase("stale"); }
+#endif
             qCInfo(interfaceapp) << "PICO_SERVERLESS_TRACE staleRequestIgnored"
                 << domainURL;
             request->deleteLater();
@@ -1376,6 +1417,9 @@ void Application::loadServerlessDomainWithTicket(QUrl domainURL,
             const bool prepared = prepareServerlessDomainContents(domainURL, request->getData(), namedPaths);
 #endif
             if (!prepared) {
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+                if (featureLoad) { featureLoad->phase("failed"); }
+#endif
 #if defined(ANDROID_APP_PHONE_INTERFACE)
                 if (navigationTicket.current() && loadTicket.current()) {
                     __android_log_write(ANDROID_LOG_WARN, "OvertePhoneRuntime", "world_parse_ok=0");
@@ -1393,15 +1437,28 @@ void Application::loadServerlessDomainWithTicket(QUrl domainURL,
             }
 #if defined(ANDROID_APP_PHONE_INTERFACE)
             __android_log_write(ANDROID_LOG_INFO, "OvertePhoneRuntime", "world_parse_ok=1");
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+            if (featureLoad) { featureLoad->phase("parsed"); }
+#endif
 #endif
             auto nodeList = DependencyManager::get<NodeList>();
 #if defined(ANDROID_APP_PHONE_INTERFACE)
             // Serialize the final connected flag with hardReset on its owner
             // thread. A check on this thread alone would leave a check/use race.
             QPointer<Application> application(this);
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+            if (featureLoad) { featureLoad->phase("queued"); }
+#endif
             QMetaObject::invokeMethod(&nodeList->getDomainHandler(),
-                [application, nodeList, namedPaths, navigationTicket, loadTicket, requestGeneration] {
+                [application, nodeList, namedPaths, navigationTicket, loadTicket, requestGeneration
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+                    , featureLoad
+#endif
+                    ] {
                     if (!navigationTicket.current() || !loadTicket.current()) {
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+                        if (featureLoad) { featureLoad->phase("stale"); }
+#endif
                         PHONE_LOADING("phase=serverless_stale stage=handoff");
                         return;
                     }
@@ -1411,15 +1468,25 @@ void Application::loadServerlessDomainWithTicket(QUrl domainURL,
                         handler.getScheme() == URL_SCHEME_OVERTE ? 1 : 0,
                         handler.isServerless() ? 1 : 0, handler.getUUID().isNull() ? 0 : 1);
                     handler.connectedToServerless(namedPaths);
-                    QMetaObject::invokeMethod(application.data(), [application, navigationTicket, loadTicket, requestGeneration] {
+                    QMetaObject::invokeMethod(application.data(), [application, navigationTicket, loadTicket, requestGeneration
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+                            , featureLoad
+#endif
+                            ] {
                         if (!application) { return; }
                         if (!navigationTicket.current() || !loadTicket.current() ||
                                 requestGeneration != application->_serverlessDomainRequestGeneration) {
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+                            if (featureLoad) { featureLoad->phase("stale"); }
+#endif
                             PHONE_LOADING("phase=serverless_stale stage=ack");
                             return;
                         }
                         application->setIsServerlessMode(true);
                         application->_octreeProcessor->getFullSceneReceivedCounter()++;
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+                        if (featureLoad) { featureLoad->phase("committed"); }
+#endif
                         PHONE_LOADING("phase=serverless_committed");
                     }, Qt::QueuedConnection);
                 }, Qt::QueuedConnection);
@@ -1452,6 +1519,9 @@ void Application::loadServerlessDomainWithTicket(QUrl domainURL,
             finishPicoServerlessImport();
 #endif
         } else {
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+            if (featureLoad) { featureLoad->phase("failed"); }
+#endif
 #if defined(ANDROID_APP_PICO_INTERFACE)
             _picoServerlessLoadFailed = true;
 #endif
@@ -2808,7 +2878,17 @@ void Application::idle() {
         if (!_keyboardFocusedEntity.get().isInvalidID()) {
             const quint64 LOSE_FOCUS_AFTER_ELAPSED_TIME = 30 * USECS_PER_SECOND; // if idle for 30 seconds, drop focus
             quint64 elapsedSinceAcceptedKeyPress = usecTimestampNow() - _lastAcceptedKeyPress;
-            if (elapsedSinceAcceptedKeyPress > LOSE_FOCUS_AFTER_ELAPSED_TIME) {
+            bool phoneWorldImeActive = false;
+#if defined(ANDROID_APP_PHONE_INTERFACE) && defined(USE_GL)
+            const auto metrics = DependencyManager::get<TabletScriptingInterface>()->getTouchUiRuntimeMetrics();
+            // Reading or thinking with the OS keyboard open is still editing.
+            // The projected editor query rejects hidden, foreign and non-text owners.
+            phoneWorldImeActive = elapsedSinceAcceptedKeyPress > LOSE_FOCUS_AFTER_ELAPSED_TIME
+                && metrics.value("valid").toBool() && metrics.value("keyboardVisible").toBool()
+                && _primaryWidget && _primaryWidget->hasFocus()
+                && !getPhoneWorldInputRectangle(_myCamera.getProjection()).isEmpty();
+#endif
+            if (elapsedSinceAcceptedKeyPress > LOSE_FOCUS_AFTER_ELAPSED_TIME && !phoneWorldImeActive) {
                 setKeyboardFocusEntity(UNKNOWN_ENTITY_ID);
             } else {
                 if (auto entity = getEntities()->getTree()->findEntityByID(_keyboardFocusedEntity.get())) {
@@ -4019,6 +4099,16 @@ void Application::update(float deltaTime) {
         }
 
         myAvatar->setSprintMode((bool)userInputMapper->getActionState(controller::Action::SPRINT));
+#if defined(OVERTE_E2E_FEATURE_TESTS) && defined(ANDROID_APP_PHONE_INTERFACE)
+        if (_keyboardMouseDevice) {
+            const auto feet=myAvatar->getWorldFeetPosition();
+            overte::e2e::PhoneLifecycleMotion::get().sample(_keyboardMouseDevice->e2eForwardKeyObservation(),
+                {feet.x,feet.y,feet.z},
+                {myAvatar->getDriveKey(MyAvatar::TRANSLATE_X),myAvatar->getDriveKey(MyAvatar::TRANSLATE_Y),myAvatar->getDriveKey(MyAvatar::TRANSLATE_Z)},
+                {myAvatar->getRawDriveKey(MyAvatar::TRANSLATE_X),myAvatar->getRawDriveKey(MyAvatar::TRANSLATE_Y),myAvatar->getRawDriveKey(MyAvatar::TRANSLATE_Z)},
+                myAvatar->getCharacterController()->getState()==CharacterController::State::Ground);
+        }
+#endif
         static const std::vector<controller::Action> avatarControllerActions = {
             controller::Action::LEFT_HAND,
             controller::Action::RIGHT_HAND,
@@ -4185,7 +4275,8 @@ void Application::update(float deltaTime) {
                 myAvatar->prepareForPhysicsSimulation();
                 myAvatar->getCharacterController()->preSimulation();
 #if defined(ANDROID_APP_PHONE_INTERFACE)
-                if (myAvatar->getCharacterController()->updateSpawnHold(_physicsEnabled)) {
+                if (myAvatar->getCharacterController()->updateSpawnHold(_physicsEnabled,
+                        !LoginDialog::phoneLoginOwnsInput())) {
                     OffscreenUi::asyncWarning(tr("World entry paused"),
                         tr("The ground at your destination is not ready. You are being held safely in place. "
                            "Use Go To to retry or choose another destination."));

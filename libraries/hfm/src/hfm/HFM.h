@@ -12,6 +12,10 @@
 #ifndef hifi_HFM_h_
 #define hifi_HFM_h_
 
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include <E2EGeometryInput.h>
+#include <memory>
+#endif
 #include <QMetaType>
 #include <QSet>
 #include <QVector>
@@ -252,6 +256,9 @@ public:
     QVector<glm::vec2> texCoords1;
     QVector<uint16_t> clusterIndices;
     QVector<uint16_t> clusterWeights;
+    // Legacy meshes retain four lanes; FBX meshes may retain eight complete
+    // influences. The baker preserves the original four-lane GPU format.
+    int skinningInfluenceCount { 4 };
     QVector<int32_t> originalIndices;
 
     QVector<Cluster> clusters;
@@ -315,6 +322,10 @@ public:
     using ConstPointer = std::shared_ptr<const Model>;
 
     QString originalURL;
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    // Written once by GeometryReader before this processed model is published.
+    std::shared_ptr<const overte::e2e::GeometryInputOriginal> e2eGeometryInput;
+#endif
     QString author;
     QString applicationName; ///< the name of the application that generated the model
 
