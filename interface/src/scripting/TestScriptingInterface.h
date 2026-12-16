@@ -16,12 +16,19 @@
 #include <QtCore/QObject>
 #include <QtCore/QVariantMap>
 #include <ScriptValue.h>
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+#include <QSet>
+#include <memory>
+namespace overte::e2e { class ChatViewObservation; }
+#include <QUuid>
+namespace overte::e2e { class FeatureLifecycle; class AccountOriginLease; }
+#endif
 
 class TestScriptingInterface : public QObject {
     Q_OBJECT
 
 public:
-    void setTestResultsLocation(const QString path) { _testResultsLocation = path; }
+    void setTestResultsLocation(const QString path);
     const QString& getTestResultsLocation() { return _testResultsLocation;  };
 
 public slots:
@@ -144,6 +151,27 @@ public slots:
     * @param {string} filename - Name of file to save to
     */
     void saveObject(QVariant v, const QString& filename);
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    // Native E2E observations/fixture storage. Requires a dedicated build and
+    // existing explicit --testScript/--testResultsLocation launch boundary.
+    Q_INVOKABLE QVariantMap featureNativeObservation(const QString& requestId);
+    Q_INVOKABLE QVariantMap featureChatObservation(const QVariantMap& command);
+    Q_INVOKABLE QVariantMap featureChatViewObservation(const QVariantMap& command);
+    Q_INVOKABLE QVariantMap featureWebDOMObservation(const QVariantMap& command);
+    Q_INVOKABLE QVariantMap featureNavigationReplies(const QVariantMap& command);
+    Q_INVOKABLE QVariantMap featureProcessPresence(const QVariantMap& command);
+    Q_INVOKABLE QVariantMap featurePendingCommitOwner(const QVariantMap& command);
+    Q_INVOKABLE QVariantMap featureAccountProbe(const QVariantMap& command);
+    Q_INVOKABLE QVariantMap featureAccountOrigin(const QVariantMap& command);
+    Q_INVOKABLE QVariantMap featureRecordedVoiceEvidence(const QString& requestId);
+    Q_INVOKABLE QVariantMap releaseFeatureRecordedVoiceEvidence(const QString& requestId);
+    Q_INVOKABLE QVariantMap featureRecordedVoiceFiles(const QString& requestId);
+    Q_INVOKABLE QVariantMap featureScriptObservation(const QString& requestId);
+    Q_INVOKABLE QVariantMap featureScriptFiles(const QVariantMap& command);
+    Q_INVOKABLE QVariantMap featureWorldRenderCapture(const QString& requestId);
+    Q_INVOKABLE QVariantMap featureWorldRenderStorage(const QVariantMap& command);
+    Q_INVOKABLE QVariantMap featureWorldRenderReceipt(const QVariantMap& command);
+#endif
 #if defined(OVERTE_E2E_VOICE_TESTS)
     Q_INVOKABLE QVariantMap voiceTest(const QVariantMap& command);
 #endif
@@ -185,6 +213,30 @@ public slots:
 private:
     bool waitForCondition(qint64 maxWaitMs, std::function<bool()> condition);
     QString _testResultsLocation;
+#if defined(OVERTE_E2E_FEATURE_TESTS)
+    overte::e2e::FeatureLifecycle* _featureLifecycle {nullptr};
+    overte::e2e::AccountOriginLease* _featureAccountOriginLease {nullptr};
+    std::shared_ptr<overte::e2e::ChatViewObservation> _featureChatView;
+    QString _featureObservationInstance;
+    quint64 _featureObservationSequence {0};
+    QString _featurePendingRequest;
+    qint64 _featurePendingEpochMs {0};
+    quint64 _featurePendingAnimationSequence {0};
+    int _featurePendingRigId {-1};
+    bool _featurePendingAnimationFence {false};
+    QString _featureCompletedRequest;
+    QVariantMap _featureCompletedObservation;
+    QString _featurePreviewRequest;
+    QVariantMap _featurePreviewObservation;
+    QByteArray _featurePreviewInputDigest, _featurePreviewSinkDigest;
+    quint64 _featurePreviewSequence {0}, _featurePreviewLease {0};
+    quint64 _featureScriptSequence {0};
+    QSet<QUuid> _featureScriptEffectIds;
+    quint64 _featureScriptFilesSequence {0};
+    quint64 _featureWorldReceiptSequence {0};
+    quint64 _featureProcessPresenceSequence {0};
+    QVariantMap _featureScriptFilesCommand, _featureScriptFilesResult;
+#endif
 #if defined(OVERTE_E2E_VOICE_TESTS)
     QString _voiceCapturePath;
     quint64 _voiceCaptureGeneration { 0 };

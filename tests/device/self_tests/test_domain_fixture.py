@@ -14,14 +14,16 @@ import time
 import unittest
 import uuid
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTROLLER = ROOT / "fixture" / "domain.py"
 
 FAKE_DOMAIN = r'''#!/usr/bin/env python3
-import http.server, os, signal, sys, uuid
+import http.server, os, pathlib, signal, sys, uuid
 identity = sys.argv[sys.argv.index("-d") + 1] if "-d" in sys.argv else str(uuid.uuid4())
+(pathlib.Path(os.environ["XDG_DATA_HOME"]) / "domain-pid.json").write_text(str(os.getpid()))
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/id":
@@ -43,8 +45,12 @@ import json, os, pathlib, signal, sys, time, urllib.request
 stopping = False
 def stop(*_):
     global stopping
+    if "-t" in sys.argv and sys.argv[sys.argv.index("-t") + 1] == "4": time.sleep(0.35)
     stopping = True
 signal.signal(signal.SIGTERM, stop)
+arguments = pathlib.Path(os.environ["XDG_DATA_HOME"]) / ("args-" + (sys.argv[sys.argv.index("--pool") + 1] if "--pool" in sys.argv else sys.argv[sys.argv.index("-t") + 1]) + ".json")
+arguments.write_text(json.dumps(sys.argv))
+arguments.with_name(arguments.name.replace("args-", "pid-")).write_text(str(os.getpid()))
 if "--pool" in sys.argv and sys.argv[sys.argv.index("--pool") + 1] == "overte-e2e-domain":
     # Model the real entity server's persisted content across an outage. A
     # fresh assignment always seeds one shared object, so reused storage would
@@ -108,6 +114,13 @@ class DomainFixtureTest(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "executable-script fixture is POSIX-specific")
     def test_controller_owns_stack_and_publishes_exact_ready_contract(self):
+        self.check_controller(False)
+
+    @unittest.skipIf(os.name == "nt", "native actor-host IPC is POSIX-specific")
+    def test_chat_receiver_opt_in_is_private_and_limited_to_its_dedicated_peer(self):
+        self.check_controller(True)
+
+    def check_controller(self, chat_receiver):
         with tempfile.TemporaryDirectory(prefix="overte-domain-controller-test-") as temporary:
             root = Path(temporary)
             domain = root / "fake-domain.py"
@@ -128,6 +141,7 @@ class DomainFixtureTest(unittest.TestCase):
                 "--assignment-warmup-seconds", "0.1",
                 "--output-dir", str(output),
                 "--ready-file", str(ready),
+                *(["--feature-chat-receiver"] if chat_receiver else []),
             ], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             try:
                 deadline = time.monotonic() + 10
@@ -147,6 +161,54 @@ class DomainFixtureTest(unittest.TestCase):
                 with urlopen(metadata["peerScriptUrl"], timeout=2) as response:
                     peer_script = response.read().decode("utf-8")
                 self.assertIn("Agent.isAvatar = true", peer_script)
+                if chat_receiver:
+                    endpoint = metadata["messagesMixerControlUrl"]
+                    def mixer_request(action=None, *, token=metadata["controlToken"], extra=None):
+                        payload = None if action is None else json.dumps({"schemaVersion": 1, "action": action, **(extra or {})}).encode()
+                        return urlopen(Request(endpoint, method="GET" if payload is None else "POST", data=payload,
+                            headers={"X-Overte-E2E-Token": token, "Content-Type": "application/json"}), timeout=6)
+                    deadline = time.monotonic() + 3
+                    first_data = output / "runtime/stack-1/data"
+                    while len(list(first_data.glob("pid-*.json"))) < 8 and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    before_pids = {path.name: int(path.read_text()) for path in first_data.glob("*pid*.json")}
+                    mixer_pid = before_pids["pid-4.json"]
+                    with self.assertRaises(HTTPError) as rejected:
+                        mixer_request("offline", token="unowned")
+                    self.assertEqual(404, rejected.exception.code);rejected.exception.close()
+                    for extra in ({"schemaVersion": True}, {"expectedNode": "foreign"}):
+                        with self.assertRaises(HTTPError) as rejected:
+                            mixer_request("offline", extra=extra)
+                        self.assertEqual(400, rejected.exception.code);rejected.exception.close()
+                    with mixer_request() as response:
+                        initial = json.loads(response.read())
+                    self.assertTrue(initial["running"]);self.assertFalse(initial["pending"])
+                    with mixer_request("offline") as response:
+                        stopped = json.loads(response.read())
+                    self.assertFalse(stopped["running"]);self.assertFalse(stopped["pending"])
+                    self.assertFalse(Path(f"/proc/{mixer_pid}").exists())
+                    for name, pid in before_pids.items():
+                        if name != "pid-4.json":
+                            self.assertTrue(Path(f"/proc/{pid}").exists(), name + " must survive mixer removal")
+                    with mixer_request() as response:
+                        self.assertEqual(stopped, json.loads(response.read()))
+                    self.assertIsNone(process.poll(), "intentional slow mixer stop must not trip whole-stack monitoring")
+                    try:
+                        with mixer_request("online") as response:
+                            restored = json.loads(response.read())
+                    except HTTPError as error:
+                        error.close();process.terminate();diagnostics, _ = process.communicate(timeout=10)
+                        self.fail("mixer recovery failed:\n" + diagnostics)
+                    self.assertTrue(restored["running"]);self.assertFalse(restored["pending"])
+                    self.assertGreater(restored["generation"], stopped["generation"])
+                    deadline = time.monotonic() + 3
+                    while int((first_data / "pid-4.json").read_text()) == mixer_pid and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    self.assertNotEqual(mixer_pid, int((first_data / "pid-4.json").read_text()))
+                    self.assertFalse((output / "messages-mixer-intent.json").exists())
+                    for name, pid in before_pids.items():
+                        if name != "pid-4.json":
+                            self.assertEqual(pid, int((first_data / name).read_text()))
                 for action in ("offline", "online"):
                     request = Request(
                         metadata["controlUrl"], method="POST",
@@ -161,6 +223,39 @@ class DomainFixtureTest(unittest.TestCase):
                     self.assertEqual(action, transition["state"])
                     self.assertGreaterEqual(transition["generation"], 2)
                 self.assertIsNone(process.poll())
+                configured = output / "chat-actor-config.json"
+                self.assertEqual(chat_receiver, configured.exists())
+                roles = {"args-" + role + ".json" for role in
+                         ("0", "1", "3", "4", "5", "6", "overte-e2e-domain", "overte-e2e-peer")}
+                # Domain readiness proves its marker, not that every separate
+                # synthetic assignment interpreter has written its argv yet.
+                # Both actual controlled stack births still owe all eight roles.
+                deadline = time.monotonic() + 3
+                while True:
+                    arguments = list((output / "runtime").rglob("args-*.json"))
+                    by_stack = {}
+                    for path in arguments: by_stack.setdefault(path.parent, set()).add(path.name)
+                    if len(by_stack) == 2 and all(names == roles for names in by_stack.values()): break
+                    if time.monotonic() >= deadline: break
+                    time.sleep(0.02)
+                self.assertEqual(2, len(by_stack), "both original stack births must retain their own assignment argv")
+                for directory, names in by_stack.items(): self.assertEqual(roles, names, str(directory))
+                self.assertEqual(16, len(arguments))
+                for path in arguments:
+                    argv = json.loads(path.read_text())
+                    expected = chat_receiver and path.name == "args-overte-e2e-peer.json"
+                    self.assertEqual(expected, "--testScript" in argv)
+                    self.assertEqual(expected, "--e2eChatActorDir" in argv)
+                    if expected:
+                        actor_root = Path(argv[argv.index("--e2eChatActorDir") + 1])
+                        self.assertEqual(0o700, actor_root.stat().st_mode & 0o777)
+                        self.assertEqual(path.parent.parent / "chat-peer", actor_root)
+                if chat_receiver:
+                    private = json.loads(configured.read_text())
+                    self.assertEqual(0o600, configured.stat().st_mode & 0o777)
+                    self.assertEqual(output / "runtime/stack-3/chat-peer", Path(private["directory"]))
+                    self.assertEqual(64, len(private["expectedScriptSha256"]))
+                    self.assertEqual(64, len(private["expectedExecutableSha256"]))
                 seeds = list((output / "runtime").rglob("shared-entities.json"))
                 self.assertEqual(2, len(seeds), "both real controlled starts must retain their own seed")
                 self.assertEqual(2, len({p.parent for p in seeds}), "recovery must use fresh content storage")
@@ -172,6 +267,9 @@ class DomainFixtureTest(unittest.TestCase):
                 process.terminate()
                 stdout, _ = process.communicate(timeout=10)
             self.assertEqual(0, process.returncode, stdout)
+            if chat_receiver:
+                self.assertNotIn(private["ownerToken"], stdout)
+                self.assertNotIn(private["directory"], stdout)
             self.assertTrue((output / "domain-config.json").is_file())
             saved_config = json.loads((output / "domain-config.json").read_text())
             self.assertEqual("/0.0,0.0,4.0/0,0,0,1", saved_config["paths"]["/"]["viewpoint"])
