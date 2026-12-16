@@ -35,7 +35,9 @@ class AccountProviderTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();cls.path=Path(cls.temporary.name);os.chmod(cls.path,0o700)
         cls.key,cls.cert=cls.path/'ephemeral.key',cls.path/'ephemeral.crt'
-        result=subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-sha256','-days','1','-nodes',
+        # The offline runner intentionally has no system OpenSSL configuration
+        # or DNS. Supply all certificate options here and use its IP SAN.
+        result=subprocess.run(['openssl','req','-config','/dev/null','-x509','-newkey','rsa:2048','-sha256','-days','1','-nodes',
             '-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost,IP:127.0.0.1',
             '-keyout',str(cls.key),'-out',str(cls.cert)],capture_output=True,timeout=10)
         if result.returncode:raise RuntimeError('Ephemeral HTTPS test material could not be generated')
@@ -54,7 +56,7 @@ class AccountProviderTests(unittest.TestCase):
         self.server=make_server(self.reader,self.actor,account_provider=self.provider,tls_context=self.server_context)
         self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start()
         self.addCleanup(self.stop)
-        self.origin=f'https://localhost:{self.server.server_port}'
+        self.origin=f'https://127.0.0.1:{self.server.server_port}'
         self.opener=build_opener(ProxyHandler({}),HTTPSHandler(context=self.client_context),witness.NoRedirect())
         boundary=patch.object(witness,'build_opener',return_value=self.opener);boundary.start();self.addCleanup(boundary.stop)
         def sleep(value):self.clock+=value
@@ -365,7 +367,7 @@ class AccountProviderTests(unittest.TestCase):
         server=make_server(self.reader,self.actor,tls_context=self.server_context)
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
         try:
-            missing=witness.Client(f'https://localhost:{server.server_port}'+PREFIX,self.reader)
+            missing=witness.Client(f'https://127.0.0.1:{server.server_port}'+PREFIX,self.reader)
             with self.assertRaises(ValueError):missing.register('authentication')
             self.assertEqual({},server.journal.runs)
         finally:server.shutdown();thread.join(timeout=3);server.server_close()
